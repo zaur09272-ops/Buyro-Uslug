@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Бюро услуг</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:#e8edf2;--card:#fff;--ink:#1c2a39;--mute:#5d6b7a;--line:#c9d3dd;
+  --accent:#27567f;--accent-ink:#fff;--ok:#2e7d4f;--bad:#a63a3a;--warn:#9a6a12;
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141b22;--card:#1d2731;--ink:#e6ecf2;--mute:#92a1b0;--line:#2f3d4a;--accent:#6fa6d6;--accent-ink:#0f1a24;--ok:#5cc08a;--bad:#e07a7a;--warn:#e0b45c}
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:0 0 env(safe-area-inset-bottom)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;margin:0 0 .5em;line-height:1.2}
+h1{font-size:1.5rem}h2{font-size:1.25rem}h3{font-size:1.05rem}
+.wrap{max-width:640px;margin:0 auto;padding:14px}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink)}
+.top .wrap{padding-bottom:0}
+.brand{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:8px}
+.brand b{font-family:Georgia,serif;font-size:1.15rem}
+.who{font-size:.8rem;color:var(--mute)}
+.tabs{display:flex;gap:4px;overflow-x:auto}
+.tab{flex:0 0 auto;border:0;background:none;color:var(--mute);font:inherit;font-weight:600;padding:10px 14px;
+  border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px}
+.mute{color:var(--mute);font-size:.9rem}
+.menu{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.menu button{width:100%;display:flex;gap:12px;align-items:center;text-align:left;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);border-radius:var(--r);padding:14px;font:inherit;cursor:pointer}
+.menu button:active{background:var(--bg)}
+.menu .ic{font-size:1.4rem}
+.menu small{display:block;color:var(--mute)}
+label{display:block;font-weight:600;margin:14px 0 4px;font-size:.92rem}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);
+  border-radius:8px;padding:10px}
+textarea{min-height:84px;resize:vertical}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn{display:block;width:100%;border:0;border-radius:var(--r);background:var(--accent);color:var(--accent-ink);
+  font:inherit;font-weight:700;padding:13px;margin-top:16px;cursor:pointer}
+.btn.alt{background:none;color:var(--accent);border:1px solid var(--accent)}
+.btn.ok{background:var(--ok);color:#fff}.btn.bad{background:var(--bad);color:#fff}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.group{margin-top:20px;padding-top:4px;border-top:1px dashed var(--line)}
+.group h3{margin-top:12px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.78rem;font-weight:700;border:1px solid currentColor}
+.badge.pending{color:var(--warn)}.badge.approved{color:var(--ok)}.badge.rejected{color:var(--bad)}
+.profile{border:2px solid var(--ink);border-radius:var(--r);padding:16px;background:var(--card);position:relative}
+.profile .stamp{position:absolute;right:12px;top:12px;font-size:.7rem;font-weight:700;color:var(--accent);
+  border:2px solid var(--accent);border-radius:6px;padding:2px 8px;transform:rotate(6deg)}
+.balance{font-family:Georgia,serif;font-size:1.8rem;margin:2px 0}
+dl{margin:0}dt{color:var(--mute);font-size:.85rem;margin-top:10px}dd{margin:0;white-space:pre-wrap;word-break:break-word}
+.err{color:var(--bad);font-size:.9rem;margin-top:8px;min-height:1.2em}
+.hidden{display:none!important}
+.seg{display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:14px}
+.seg button{flex:1;border:0;background:var(--card);color:var(--mute);font:inherit;font-weight:600;padding:10px;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+.item{display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer}
+a{color:var(--accent)}
+</style>
+<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
+<body>
+<div id="app"></div>
+
+<script>
+/* ============ НАСТРОЙКИ ============ */
+const CONFIG = {
+  // Telegram ID администраторов (узнать свой: бот @userinfobot)
+  ADMIN_IDS: [8844489230],
+  // Telegram юзернеймы администраторов (без @)
+  ADMIN_USERNAMES: ['pozarnuk'],
+  // ВНИМАНИЕ: сейчас данные лежат в localStorage (только на устройстве).
+  // Для настоящей игры замените функции в блоке "ХРАНИЛИЩЕ" на запросы к вашему серверу.
+};
+
+/* ============ TELEGRAM ============ */
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+const tgUser = tg?.initDataUnsafe?.user || null;
+// Вне Telegram (тест в браузере) — режим разработки: ?admin=1 включает админа
+const DEV = !tgUser;
+const myId = tgUser?.id ?? 0;
+const myTag = tgUser?.username ? '@' + tgUser.username : '';
+const myUsername = (tgUser?.username || '').trim().toLowerCase();
+const isAdmin = CONFIG.ADMIN_IDS.includes(myId)
+  || (!!myUsername && (CONFIG.ADMIN_USERNAMES || []).map(u => u.replace(/^@/, '').toLowerCase()).includes(myUsername))
+  || (DEV && location.search.includes('admin=1'));
+
+/* ============ ХРАНИЛИЩЕ (заменить на API) ============ */
+const DB = {
+  get(k, d){ try{ return JSON.parse(localStorage.getItem(k)) ?? d }catch(e){ return d } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} },
+};
+const apps = () => DB.get('bureau_apps', []);       // заявки на регистрацию
+const saveApps = a => DB.set('bureau_apps', a);
+const session = () => DB.get('bureau_session', null); // { appId }
+const norm = u => (u||'').trim().replace(/^@/, '').toLowerCase();
+
+/* ============ ПОЛЯ РЕГИСТРАЦИИ ============ */
+const FIELDS = [
+  {g:'Личные данные', items:[
+    {k:'fio', n:'1. ФИО', t:'text', req:1},
+    {k:'birth', n:'2. Дата рождения', t:'text', ph:'Например: 12.04.1998', req:1},
+    {k:'place', n:'3. Место рождения', t:'text', req:1},
+    {k:'sex', n:'4. Пол', t:'select', o:['Мужской','Женский','Другой'], req:1},
+  ]},
+  {g:'Здоровье', items:[
+    {k:'blood', n:'5. Группа крови', t:'text', req:1},
+    {k:'chronic', n:'6. Хронические заболевания', t:'area'},
+    {k:'allergy', n:'7. Аллергии', t:'area'},
+    {k:'pressure', n:'8. Среднее давление на тело', t:'text'},
+    {k:'strength', n:'9. Физическая сила персонажа (от 1 до 5)', t:'select', o:['1','2','3','4','5'], req:1},
+  ]},
+  {g:'Имущество', items:[
+    {k:'property', n:'10. Имеется ли имущество (жильё)? Если да — опишите', t:'area'},
+    {k:'address', n:'11. Адрес имущества', t:'text', ph:'Если в карте не разбираетесь — можно не указывать'},
+    {k:'vehicle', n:'12. Имеется ли личное транспортное средство? Если да — опишите', t:'area'},
+  ]},
+  {g:'Прочее', items:[
+    {k:'military', n:'13. Предоставлен ли военный билет', t:'select', o:['Да','Нет'], req:1},
+    {k:'edu', n:'14. Уровень оконченного образования', t:'text', req:1},
+    {k:'traits', n:'15. Характеристики вашего персонажа', t:'area', req:1},
+    {k:'feedback', n:'16. Тестовый вопрос (по желанию): какие пункты было сложно заполнять и какие нововведения вы бы хотели внести в регистрацию персонажа?', t:'area'},
+  ]},
+];
+const ALL = FIELDS.flatMap(g => g.items);
+
+/* ============ УТИЛИТЫ ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS = {pending:'На рассмотрении', approved:'Принята', rejected:'Отклонена'};
+
+function field(f, v=''){
+  let c;
+  if(f.t==='select') c = `<select id="f_${f.k}"><option value="">— выберите —</option>${f.o.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+  else if(f.t==='area') c = `<textarea id="f_${f.k}">${esc(v)}</textarea>`;
+  else c = `<input id="f_${f.k}" type="text" value="${esc(v)}" placeholder="${esc(f.ph||'')}">`;
+  return `<label for="f_${f.k}">${esc(f.n)}</label>${c}`;
+}
+
+/* ============ СОСТОЯНИЕ ============ */
+let state = { screen:'auth', mode:'login', tab:'bureau', bureau:'home', adminFilter:'pending', adminOpen:null };
+const me = () => {
+  const s = session(), f = s ? apps().find(a => a.id === s.appId) : null;
+  // Администратор входит без регистрации
+  return f || (isAdmin ? {id:'admin', username: myTag || 'Администратор', status:'approved', profile: DB.get('bureau_admin_profile', {})} : null);
+};
+if(me()) state.screen = 'main';
+
+/* ============ ВЁРСТКА ============ */
+function render(){
+  $('#app').innerHTML = state.screen === 'auth' ? viewAuth() : viewMain();
+  bind();
+}
+
+function viewAuth(){
+  const login = state.mode === 'login';
+  return `<div class="wrap">
+    <h1>Бюро услуг</h1>
+    <p class="mute">Чтобы пользоваться услугами, войдите в аккаунт или подайте заявку на регистрацию.</p>
+    <div class="seg">
+      <button data-mode="login" class="${login?'on':''}">Вход</button>
+      <button data-mode="reg" class="${!login?'on':''}">Регистрация</button>
+    </div>
+    ${login ? `
+      <div class="card">
+        <label for="l_user">Ваш юзернейм в Telegram</label>
+        <input id="l_user" type="text" value="${esc(myTag)}" placeholder="@username" autocapitalize="off">
+        <label for="l_link">Ссылка на сообщение с паспортом</label>
+        <input id="l_link" type="url" placeholder="https://t.me/...">
+        <div class="err" id="err"></div>
+        <button class="btn" id="doLogin">Войти</button>
+        <p class="mute">Нет аккаунта? Перейдите на вкладку «Регистрация».</p>
+      </div>` : `
+      <form class="card" id="regForm" onsubmit="return false">
+        <label for="r_user">Ваш юзернейм в Telegram</label>
+        <input id="r_user" type="text" value="${esc(myTag)}" placeholder="@username" autocapitalize="off">
+        ${FIELDS.map(g=>`<div class="group"><h3>${g.g}</h3>${g.items.map(f=>field(f)).join('')}</div>`).join('')}
+        <div class="err" id="err"></div>
+        <button class="btn" id="doReg">Отправить заявку</button>
+      </form>`}
+  </div>`;
+}
+
+function viewMain(){
+  const a = me();
+  const tabs = [];
+  if(isAdmin) tabs.push(['admin','Возможности администратора']);
+  tabs.push(['bureau','Бюро услуг']);
+  return `<div class="top"><div class="wrap">
+      <div class="brand"><b>Бюро услуг</b><span class="who">${esc(a?.username||'')} ${a?.id==='admin' ? '' : '<a href="#" id="logout">выйти</a>'}</span></div>
+      <div class="tabs" role="tablist">${tabs.map(([k,n])=>`<button class="tab ${state.tab===k?'on':''}" data-tab="${k}">${n}</button>`).join('')}</div>
+    </div></div>
+    <div class="wrap">${state.tab==='admin' ? viewAdmin() : viewBureau(a)}</div>`;
+}
+
+function viewBureau(a){
+  const items = [['home','📑','Главная страничка','О бюро и куда пойти'],['cabinet','🗄️','Личный кабинет','Ваши игровые данные']];
+  let body = '';
+  if(state.bureau==='home') body = `
+    <div class="card"><h2>Добро пожаловать, гражданин</h2>
+      <p>Бюро услуг — официальный пункт, где гражданин оформляет и хранит свои данные в городе.</p>
+      <p>Здесь вы можете:</p>
+      <ul><li>посмотреть и обновить сведения в личном кабинете;</li><li>следить за статусом своей заявки;</li><li>узнать, куда обратиться дальше.</li></ul>
+      <p class="mute">Статус вашей регистрации: <span class="badge ${a.status}">${STATUS[a.status]}</span></p>
+    </div>
+    <div class="card"><h3>Куда пойти сейчас</h3>
+      <button class="btn alt" data-go="cabinet" style="margin-top:8px">🗄️ Заполнить личный кабинет</button>
+    </div>`;
+  else {
+    const p = a.profile || {};
+    body = `<div class="profile"><span class="stamp">ГРАЖДАНИН</span>
+        <dl>
+          <dt>Игровое ФИО</dt><dd>${esc(p.name)||'<span class="mute">не заполнено</span>'}</dd>
+          <dt>Игровой возраст</dt><dd>${esc(p.age)||'<span class="mute">не заполнено</span>'}</dd>
+          <dt>Баланс</dt><dd class="balance">${esc(p.money)||'—'}</dd>
+        </dl></div>
+      <div class="card" style="margin-top:12px"><h3>Изменить данные</h3>
+        <p class="mute">Все поля вы заполняете сами.</p>
+        <label for="p_name">Игровое ФИО</label><input id="p_name" type="text" value="${esc(p.name)}">
+        <label for="p_age">Игровой возраст</label><input id="p_age" type="text" inputmode="numeric" value="${esc(p.age)}">
+        <label for="p_money">Количество игровых денег на балансе</label><input id="p_money" type="text" value="${esc(p.money)}">
+        <button class="btn" id="saveProfile">Сохранить</button>
+      </div>`;
+  }
+  return `<ul class="menu" style="margin-bottom:14px">${items.map(([k,i,n,d])=>
+    `<li><button data-bureau="${k}" ${state.bureau===k?'style="border-color:var(--accent);border-width:2px"':''}><span class="ic">${i}</span><span><b>${n}</b><small>${d}</small></span></button></li>`).join('')}</ul>${body}`;
+}
+
+function viewAdmin(){
+  const all = apps();
+  if(state.adminOpen){
+    const a = all.find(x=>x.id===state.adminOpen);
+    if(a) return `<button class="btn alt" id="adminBack" style="margin:0 0 12px">← К списку</button>
+      <div class="card"><h2>${esc(a.data.fio)}</h2>
+        <span class="badge ${a.status}">${STATUS[a.status]}</span>
+        <dl><dt>Юзернейм</dt><dd>${esc(a.username)}</dd>
+        <dt>Подана</dt><dd>${new Date(a.created).toLocaleString('ru-RU')}</dd>
+        ${a.passport?`<dt>Ссылка на паспорт</dt><dd><a href="${esc(a.passport)}" target="_blank" rel="noopener">${esc(a.passport)}</a></dd>`:''}
+        ${ALL.map(f=>`<dt>${esc(f.n)}</dt><dd>${esc(a.data[f.k])||'<span class="mute">—</span>'}</dd>`).join('')}</dl>
+        <div class="row"><button class="btn ok" data-dec="approved" data-id="${a.id}">Принять</button>
+        <button class="btn bad" data-dec="rejected" data-id="${a.id}">Отклонить</button></div>
+      </div>`;
+  }
+  const flt = state.adminFilter;
+  const list = all.filter(a => flt==='all' || a.status===flt).sort((x,y)=>y.created-x.created);
+  const cnt = s => all.filter(a=>a.status===s).length;
+  return `<h2>Возможности администратора</h2>
+    <div class="seg">${[['pending',`Новые (${cnt('pending')})`],['approved','Принятые'],['rejected','Отклонённые'],['all','Все']]
+      .map(([k,n])=>`<button data-flt="${k}" class="${flt===k?'on':''}">${n}</button>`).join('')}</div>
+    ${list.length ? list.map(a=>`<div class="card item" data-open="${a.id}"><div><b>${esc(a.data.fio)}</b><div class="mute">${esc(a.username)} · ${new Date(a.created).toLocaleDateString('ru-RU')}</div></div><span class="badge ${a.status}">${STATUS[a.status]}</span></div>`).join('')
+      : '<div class="card mute">Заявок в этом разделе пока нет.</div>'}`;
+}
+
+/* ============ ДЕЙСТВИЯ ============ */
+function bind(){
+  const on = (sel, ev, fn) => document.querySelectorAll(sel).forEach(e => e.addEventListener(ev, fn));
+  const err = m => { const e = $('#err'); if(e) e.textContent = m; };
+
+  on('[data-mode]','click', e => { state.mode = e.currentTarget.dataset.mode; render(); });
+  on('[data-tab]','click', e => { state.tab = e.currentTarget.dataset.tab; state.adminOpen = null; render(); });
+  on('[data-bureau]','click', e => { state.bureau = e.currentTarget.dataset.bureau; render(); });
+  on('[data-go]','click', e => { state.bureau = e.currentTarget.dataset.go; render(); });
+  on('[data-flt]','click', e => { state.adminFilter = e.currentTarget.dataset.flt; render(); });
+  on('[data-open]','click', e => { state.adminOpen = e.currentTarget.dataset.open; render(); window.scrollTo(0,0); });
+  $('#adminBack')?.addEventListener('click', () => { state.adminOpen = null; render(); });
+  $('#logout')?.addEventListener('click', e => { e.preventDefault(); DB.set('bureau_session', null); state = {...state, screen:'auth', mode:'login', tab:'bureau', bureau:'home'}; render(); });
+
+  // Вход
+  $('#doLogin')?.addEventListener('click', () => {
+    const u = norm($('#l_user').value), link = $('#l_link').value.trim();
+    if(!u) return err('Укажите юзернейм Telegram.');
+    if(!/^https?:\/\/t\.me\/.+/i.test(link)) return err('Нужна ссылка на сообщение вида https://t.me/...');
+    const a = apps().find(x => norm(x.username) === u);
+    if(!a) return err('Аккаунт не найден. Зарегистрируйтесь на вкладке «Регистрация».');
+    if(a.status === 'pending') return err('Ваша заявка ещё на рассмотрении. Зайдите позже.');
+    if(a.status === 'rejected') return err('Заявка отклонена. Обратитесь к администрации.');
+    a.passport = link; saveApps(apps().map(x => x.id===a.id ? a : x));
+    DB.set('bureau_session', {appId:a.id});
+    state.screen = 'main'; render();
+  });
+
+  // Регистрация
+  $('#doReg')?.addEventListener('click', () => {
+    const u = $('#r_user').value.trim();
+    if(!norm(u)) return err('Укажите юзернейм Telegram.');
+    if(apps().some(x => norm(x.username) === norm(u))) return err('Заявка с этим юзернеймом уже существует. Попробуйте войти.');
+    const data = {};
+    for(const f of ALL){
+      data[f.k] = $('#f_'+f.k).value.trim();
+      if(f.req && !data[f.k]) return err(`Заполните пункт: ${f.n}`);
+    }
+    const a = {id:'a'+Date.now(), username:u.startsWith('@')?u:'@'+u, tgId:myId, status:'pending', created:Date.now(), data, profile:{}};
+    saveApps([...apps(), a]);
+    tg?.HapticFeedback?.notificationOccurred('success');
+    $('#app').innerHTML = `<div class="wrap"><div class="card"><h2>Заявка отправлена</h2>
+      <p>Администрация рассмотрит её в ближайшее время. После одобрения вы сможете войти.</p>
+      <button class="btn" id="toLogin">Перейти ко входу</button></div></div>`;
+    $('#toLogin').onclick = () => { state.mode='login'; render(); };
+  });
+
+  // Личный кабинет (всё заполняет игрок вручную)
+  $('#saveProfile')?.addEventListener('click', () => {
+    const a = me(); if(!a) return;
+    a.profile = {name:$('#p_name').value.trim(), age:$('#p_age').value.trim(), money:$('#p_money').value.trim()};
+    if(a.id === 'admin') DB.set('bureau_admin_profile', a.profile);
+    else saveApps(apps().map(x => x.id===a.id ? a : x));
+    tg?.HapticFeedback?.notificationOccurred('success'); render();
+  });
+
+  // Решение администратора
+  on('[data-dec]','click', e => {
+    const {dec, id} = e.currentTarget.dataset;
+    saveApps(apps().map(x => x.id===id ? {...x, status:dec} : x));
+    state.adminOpen = null; render();
+  });
+}
+
+render();
+</script>
+</body>
+</html>
