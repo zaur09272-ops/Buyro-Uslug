@@ -83,6 +83,23 @@ dl{margin:0}dt{color:var(--mute);font-size:.85rem;margin-top:10px}dd{margin:0;wh
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
 .item{display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer}
 a{color:var(--accent)}
+
+/* ---- конструктор ---- */
+.nav button.sub{padding-left:30px;font-size:.92rem}
+.seg.scroll{overflow-x:auto}.seg.scroll button{flex:0 0 auto;padding:10px 14px;white-space:nowrap}
+.item2{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card.off{opacity:.6}.card.subrow{margin-left:22px}
+.mini{display:flex;gap:4px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+.mini button,.addbar button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;min-width:40px;min-height:40px;padding:6px 10px;font:inherit;cursor:pointer}
+.addbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.blk{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin-top:10px;background:var(--bg)}
+.chk{display:flex;align-items:center;gap:8px;font-weight:400;margin:8px 0}
+.chk input{width:auto;flex:0 0 auto;min-width:18px;height:18px}
+.fs{margin-top:14px}
+.tbl{border-collapse:collapse;width:100%;margin:8px 0}
+.tbl th,.tbl td{border:1px solid var(--line);padding:6px 8px;text-align:left;font-size:.9rem}
+.tbl th{background:var(--tint)}.tbl td input{width:auto}
+.info{border-left:4px solid var(--accent);background:var(--tint);border-radius:8px;padding:10px 14px;margin:12px 0}
 </style>
 </head>
 <body>
@@ -122,6 +139,14 @@ const Store = (() => {
     /** Личный кабинет администратора (у админа нет заявки) */
     async getAdminProfile()           { return read(K.adminProfile, {}) },
     async saveAdminProfile(p)         { write(K.adminProfile, p) },
+    /** Конфигурация конструктора (разделы, роли, формы, назначения) */
+    async getConfig()                 { return read('bureau_config', null) },
+    async saveConfig(c)               { write('bureau_config', c) },
+    /** Поданные заявления по созданным формам */
+    async listSubmissions()           { return read('bureau_subs', []) },
+    async createSubmission(s)         { write('bureau_subs', [...read('bureau_subs', []), s]); return s },
+    async updateSubmission(id, patch) { write('bureau_subs', read('bureau_subs', []).map(x => x.id === id ? {...x, ...patch} : x)) },
+    async deleteSubmissionsByForm(fid){ write('bureau_subs', read('bureau_subs', []).filter(x => x.formId !== fid)) },
   };
 })();
 </script>
@@ -234,11 +259,12 @@ async function loadMe(){
    Чтобы добавить раздел: допишите объект сюда — он сам появится в боковой панели. */
 const SECTIONS = [
   {id:'admin',   icon:'🛡️', title:'Возможности администратора', show:() => isAdmin, render:viewAdmin},
+  {id:'constructor', icon:'🧩', title:'Конструктор системы', show:() => canCtor(), render:viewCtor},
   {id:'players', icon:'👥', title:'Список игроков',             show:() => isAdmin, render:viewPlayers},
-  {id:'home',    icon:'📑', title:'Главная страничка',          show:() => true,    render:viewHome},
+  {id:'home',    icon:'📑', title:'Главная страничка',          show:() => true,    render:viewHomeX},
   {id:'cabinet', icon:'🗄️', title:'Личный кабинет',             show:() => true,    render:viewCabinet},
 ];
-const visibleSections = () => SECTIONS.filter(s => s.show());
+const visibleSections = () => [...SECTIONS.filter(s => s.show()), ...dynSections()];
 
 /* ============ ВЁРСТКА ============ */
 function render(){
@@ -286,8 +312,7 @@ function viewShell(){
     <aside class="side" id="side" aria-label="Навигация">
       <div class="logo">${LOGO}<div><b>Бюро услуг</b><small>Городские сервисы</small></div></div>
       <nav class="nav">
-        <div class="nav-title">Разделы</div>
-        ${visibleSections().map(s => `<button data-nav="${s.id}" ${s.id===cur.id?'aria-current="page"':''}><span class="ic">${s.icon}</span>${s.title}</button>`).join('')}
+        ${navHtml(cur)}
       </nav>
       <div class="side-foot">
         <div class="who">${esc(a?.username||'')}</div>
@@ -416,6 +441,7 @@ function viewAdmin(){
   const list = all.filter(a => flt === 'all' || a.status === flt).sort((x,y) => y.created - x.created);
   const cnt = s => all.filter(a => a.status === s).length;
   return `<h2>Возможности администратора</h2>
+    <div class="card item2"><div><b>🧩 Конструктор системы</b><div class="mute">Разделы, роли, формы и страницы без правки кода</div></div><button class="btn alt" data-nav="constructor" style="width:auto;margin:0">Открыть</button></div>
     <div class="seg">${[['pending',`Новые (${cnt('pending')})`],['approved','Принятые'],['rejected','Отклонённые'],['all','Все']]
       .map(([k,n]) => `<button data-flt="${k}" class="${flt===k?'on':''}">${n}</button>`).join('')}</div>
     ${list.length
@@ -437,6 +463,7 @@ function setDrawer(open){
 }
 
 async function go(id){
+  await loadCfg(); state.subs = await Store.listSubmissions(); state.fill = state.review = null; if(state.ct) state.ct.edit = null;
   if(!visibleSections().some(s => s.id === id)) id = 'home';
   state.section = id;
   state.adminOpen = null;
@@ -456,6 +483,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape') setDrawer(fal
 
 /* ============ ДЕЙСТВИЯ ============ */
 function bind(){
+  bindCtor();
   const on = (sel, ev, fn) => document.querySelectorAll(sel).forEach(e => e.addEventListener(ev, fn));
   const err = m => { const e = $('#err'); if(e) e.textContent = m; };
 
@@ -549,8 +577,512 @@ function bind(){
   });
 }
 
+/* =====================================================================
+   КОНСТРУКТОР СИСТЕМЫ
+   Все данные конструктора лежат в одном объекте CFG и сохраняются только через Store
+   (getConfig / saveConfig / *Submission*). Проверка прав — только через объект Perm.
+   ВАЖНО: Perm работает в браузере и НЕ является защитой. При переходе на сервер те же правила
+   должны проверяться на стороне сервера (RLS/функции), а Perm останется лишь для скрытия кнопок.
+   ===================================================================== */
+const T = (v, n=200) => String(v ?? '').slice(0, n);
+const BT = ['h','p','ul','a','img','hr','tbl','info'];
+const FT = ['text','textarea','number','date','select','radio','multi','consent','url','file'];
+const AC = ['view','create','edit','delete','approve','reject'];
+const GL = ['settings','assign'];
+const AC_N = {view:'Просмотр',create:'Создание',edit:'Изменение',delete:'Удаление',approve:'Одобрение',reject:'Отклонение'};
+const GL_N = {settings:'Управление настройками',assign:'Назначение ролей'};
+const FT_N = {text:'Короткий текст',textarea:'Длинный текст',number:'Число',date:'Дата',select:'Выпадающий список',radio:'Выбор одного',multi:'Выбор нескольких',consent:'Флажок согласия',url:'Ссылка',file:'Файл (только имя)'};
+const BT_N = {h:'Заголовок',p:'Текст',ul:'Список',a:'Ссылка',img:'Изображение',hr:'Разделитель',tbl:'Таблица',info:'Инфо-блок'};
+const DEF_ST = ['На рассмотрении','Принята','Отклонена'];
+const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/** Проверка и очистка конфигурации (используется при каждом сохранении и при импорте) */
+function cleanCfg(c){
+  c = c && typeof c === 'object' ? c : {};
+  const arr = x => Array.isArray(x) ? x : [], seen = new Set();
+  const id = (v, p) => { v = T(v, 60).replace(/[^\w-]/g, ''); if(!v || seen.has(v)) v = uid(p); seen.add(v); return v };
+  const hex = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#27567f';
+  const sections = arr(c.sections).map(s => ({
+    id:id(s?.id,'s'), title:T(s?.title,80)||'Без названия', desc:T(s?.desc,500), icon:T(s?.icon,8)||'📄',
+    category:T(s?.category,40), parent:T(s?.parent,60), order:+s?.order||0,
+    visible:s?.visible!==false, enabled:s?.enabled!==false, restricted:!!s?.restricted,
+    blocks:arr(s?.blocks).filter(b => BT.includes(b?.t)).slice(0,200).map(b => ({t:b.t, v:T(b.v,4000), v2:T(b.v2,500)})),
+  }));
+  const roles = arr(c.roles).map(r => ({
+    id:id(r?.id,'r'), name:T(r?.name,60)||'Без названия', desc:T(r?.desc,300), color:hex(r?.color),
+    enabled:r?.enabled!==false,
+    access:Object.fromEntries(Object.entries(r?.access && typeof r.access === 'object' ? r.access : {})
+      .filter(([k]) => /^[\w-]+$/.test(k)).map(([k,v]) => [k, arr(v).filter(a => AC.includes(a))])),
+    global:arr(r?.global).filter(g => GL.includes(g)),
+  }));
+  const forms = arr(c.forms).map(f => {
+    const st = arr(f?.statuses).map(x => T(x,40).trim()).filter(Boolean).slice(0,10);
+    return {
+      id:id(f?.id,'f'), title:T(f?.title,100)||'Без названия', desc:T(f?.desc,500), category:T(f?.category,40),
+      sectionId:T(f?.sectionId,60), submitRoles:arr(f?.submitRoles).map(x => T(x,60)), reviewRoles:arr(f?.reviewRoles).map(x => T(x,60)),
+      statuses:st.length ? st : DEF_ST.slice(), enabled:f?.enabled!==false,
+      fields:arr(f?.fields).slice(0,60).map(q => ({
+        id:id(q?.id,'q'), type:FT.includes(q?.type) ? q.type : 'text', label:T(q?.label,150), desc:T(q?.desc,300), req:!!q?.req,
+        options:arr(q?.options).map(o => T(o,100).trim()).filter(Boolean).slice(0,50),
+      })),
+    };
+  });
+  const assignments = {};
+  Object.entries(c.assignments && typeof c.assignments === 'object' ? c.assignments : {})
+    .forEach(([k,v]) => { if(typeof v === 'string' && norm(k)) assignments[T(norm(k),60)] = T(v,60); });
+  return {v:1, sections, roles, forms, assignments};
+}
+
+let CFG = cleanCfg(null);
+Object.assign(state, {subs:[], ct:null, fill:null, review:null});
+async function loadCfg(){ CFG = cleanCfg(await Store.getConfig()); }
+async function persist(){ await Store.saveConfig(CFG); }
+const ask = m => new Promise(r => { try{ tg?.showConfirm ? tg.showConfirm(m, r) : r(confirm(m)) }catch(e){ r(confirm(m)) } });
+const note = m => { try{ tg?.showAlert ? tg.showAlert(m) : alert(m) }catch(e){ alert(m) } };
+const ctx = () => state.ct || (state.ct = {tab:'sections', edit:null, sub:'params', isNew:false, imp:null, impText:''});
+const rerender = () => { const y = $('#page')?.scrollTop || 0; render(); const p = $('#page'); if(p) p.scrollTop = y; };
+
+/* ============ ПРАВА ============ */
+const Perm = {
+  role(){ const r = CFG.roles.find(x => x.id === CFG.assignments[norm(state.me?.username)]); return r && r.enabled ? r : null },
+  glob(g){ return isAdmin || !!this.role()?.global.includes(g) },
+  can(a, secId){
+    if(isAdmin) return true;
+    const s = CFG.sections.find(x => x.id === secId); if(!s || !s.enabled) return false;
+    if(a === 'view' && !s.restricted) return true;
+    return !!this.role()?.access[secId]?.includes(a);
+  },
+  inRoles(ids){ return isAdmin || !ids.length || (!!this.role() && ids.includes(this.role().id)) },
+  canReview(f){ return isAdmin || (!!this.role() && f.reviewRoles.includes(this.role().id)) },
+};
+const canCtor = () => Perm.glob('settings') || Perm.glob('assign');
+
+/* ============ ПОЛЬЗОВАТЕЛЬСКИЕ РАЗДЕЛЫ ============ */
+function dynSections(){
+  return CFG.sections.filter(s => Perm.can('view', s.id))
+    .map(s => ({id:s.id, icon:s.icon, title:s.title, dyn:true, sec:s, render:() => viewCustom(s)}));
+}
+
+function navHtml(cur){
+  const btn = (s, sub) => `<button data-nav="${s.id}" class="${sub?'sub':''}" ${s.id===cur.id?'aria-current="page"':''}><span class="ic">${esc(s.icon)}</span>${esc(s.title)}</button>`;
+  const vs = visibleSections(), groups = new Map();
+  const put = (g, h) => groups.set(g, (groups.get(g) || '') + h);
+  vs.filter(s => !s.dyn).forEach(s => put('Разделы', btn(s)));
+  const dyn = vs.filter(s => s.dyn && s.sec.enabled && s.sec.visible).sort((a,b) => a.sec.order - b.sec.order);
+  dyn.filter(s => !CFG.sections.some(p => p.id === s.sec.parent)).forEach(s => {
+    const g = s.sec.category || 'Разделы';
+    put(g, btn(s));
+    dyn.filter(c => c.sec.parent === s.id).forEach(c => put(g, btn(c, 1)));
+  });
+  return [...groups].map(([g,h]) => `<div class="nav-title">${esc(g)}</div>${h}`).join('');
+}
+
+const rich = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+const safeUrl = (u, img) => { try{ const x = new URL(u); return (x.protocol==='https:' || x.protocol==='http:' || (!img && x.protocol==='tg:')) ? x.href : '' }catch(e){ return '' } };
+
+/** Содержимое выводится только как данные: всё экранируется, ссылки и картинки — только http(s) */
+function renderBlocks(bs){
+  return bs.map(b => {
+    switch(b.t){
+      case 'h': return `<h2>${esc(b.v)}</h2>`;
+      case 'p': return `<p>${rich(b.v)}</p>`;
+      case 'ul': return `<ul>${b.v.split('\n').filter(x => x.trim()).map(x => `<li>${rich(x)}</li>`).join('')}</ul>`;
+      case 'a': { const u = safeUrl(b.v2); return u ? `<p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(b.v || u)}</a></p>` : `<p>${esc(b.v)}</p>` }
+      case 'img': { const u = safeUrl(b.v, 1); return u ? `<p><img src="${esc(u)}" alt="${esc(b.v2)}" loading="lazy" referrerpolicy="no-referrer" style="max-width:100%;border-radius:8px"></p>` : '' }
+      case 'hr': return '<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">';
+      case 'tbl': { const rows = b.v.split('\n').filter(x => x.trim()).map(r => r.split('|').map(c => c.trim()));
+        return `<div style="overflow-x:auto"><table class="tbl">${rows.map((r,i) => `<tr>${r.map(c => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div>` }
+      case 'info': return `<div class="info">${rich(b.v)}</div>`;
+    }
+    return '';
+  }).join('');
+}
+
+function viewCustom(s){
+  if(state.fill || state.review) return viewFormPage();
+  const kids = CFG.sections.filter(c => c.parent === s.id && c.enabled && c.visible && Perm.can('view', c.id)).sort((a,b) => a.order - b.order);
+  return `${s.enabled ? '' : '<div class="card mute">⚠️ Раздел отключён — его видят только администраторы.</div>'}
+    <h2>${esc(s.icon)} ${esc(s.title)}</h2>${s.desc ? `<p class="mute">${esc(s.desc)}</p>` : ''}
+    ${renderBlocks(s.blocks)}
+    ${kids.length ? `<div class="card"><h3>Подразделы</h3>${kids.map(c => `<button class="btn alt" data-nav="${c.id}" style="margin-top:8px">${esc(c.icon)} ${esc(c.title)}</button>`).join('')}</div>` : ''}
+    ${formsHtml(CFG.forms.filter(f => f.enabled && f.sectionId === s.id))}`;
+}
+
+function viewHomeX(a){
+  if(state.fill || state.review) return viewFormPage();
+  return viewHome(a) + formsHtml(CFG.forms.filter(f => f.enabled && f.sectionId === 'home'));
+}
+
+/* ============ ФОРМЫ ДЛЯ ПОЛЬЗОВАТЕЛЕЙ ============ */
+function formsHtml(forms){
+  return forms.map(f => {
+    const mine = state.subs.filter(x => x.formId === f.id && x.username === state.me?.username);
+    const n = state.subs.filter(x => x.formId === f.id).length;
+    return `<div class="card"><h3>📝 ${esc(f.title)}</h3>${f.desc ? `<p class="mute">${esc(f.desc)}</p>` : ''}
+      ${Perm.inRoles(f.submitRoles) ? `<button class="btn alt" data-ct="fill" data-id="${f.id}">Заполнить</button>` : '<p class="mute">Подача заявления недоступна для вашей роли.</p>'}
+      ${mine.length ? `<dl>${mine.map(x => `<dt>${new Date(x.created).toLocaleDateString('ru-RU')}</dt><dd><span class="badge pending">${esc(x.status)}</span></dd>`).join('')}</dl>` : ''}
+      ${Perm.canReview(f) ? `<button class="btn alt" data-ct="review" data-id="${f.id}">Заявления (${n})</button>` : ''}</div>`;
+  }).join('');
+}
+
+function fieldInput(f){
+  const id = 'q_' + f.id;
+  const L = `<label for="${id}">${esc(f.label)}${f.req ? ' *' : ''}</label>${f.desc ? `<div class="mute">${esc(f.desc)}</div>` : ''}`;
+  const opts = f.options.map(o => esc(o));
+  switch(f.type){
+    case 'textarea': return L + `<textarea id="${id}"></textarea>`;
+    case 'number': return L + `<input id="${id}" type="number" inputmode="decimal">`;
+    case 'date': return L + `<input id="${id}" type="date">`;
+    case 'url': return L + `<input id="${id}" type="url" placeholder="https://">`;
+    case 'select': return L + `<select id="${id}"><option value="">— выберите —</option>${opts.map(o => `<option>${o}</option>`).join('')}</select>`;
+    case 'radio': return `<div class="fs"><b>${esc(f.label)}${f.req ? ' *' : ''}</b>${f.desc ? `<div class="mute">${esc(f.desc)}</div>` : ''}${opts.map(o => `<label class="chk"><input type="radio" name="${id}" value="${o}"> ${o}</label>`).join('')}</div>`;
+    case 'multi': return `<div class="fs"><b>${esc(f.label)}${f.req ? ' *' : ''}</b>${f.desc ? `<div class="mute">${esc(f.desc)}</div>` : ''}${opts.map(o => `<label class="chk"><input type="checkbox" name="${id}" value="${o}"> ${o}</label>`).join('')}</div>`;
+    case 'consent': return `<label class="chk fs"><input id="${id}" type="checkbox"> ${esc(f.label)}${f.req ? ' *' : ''}</label>`;
+    case 'file': return L + `<input id="${id}" type="file"><div class="mute">Сейчас сохраняется только имя файла: загрузка файлов появится вместе с сервером.</div>`;
+    default: return L + `<input id="${id}" type="text">`;
+  }
+}
+
+function viewFormPage(){
+  if(state.fill){
+    const f = CFG.forms.find(x => x.id === state.fill);
+    return `<div class="card"><h2>${esc(f.title)}</h2>${f.desc ? `<p class="mute">${esc(f.desc)}</p>` : ''}
+      ${f.fields.map(fieldInput).join('')}<div class="err" id="err"></div>
+      <button class="btn" data-ct="submit">Отправить</button>
+      <button class="btn alt" data-ct="closeForm">Отмена</button></div>`;
+  }
+  const f = CFG.forms.find(x => x.id === state.review), list = state.subs.filter(x => x.formId === f.id).sort((a,b) => b.created - a.created);
+  return `<button class="btn alt" data-ct="closeForm" style="margin:0 0 12px">← Назад</button><h2>Заявления: ${esc(f.title)}</h2>
+    ${list.length ? list.map(x => `<div class="card"><b>${esc(x.username)}</b> <span class="mute">${new Date(x.created).toLocaleString('ru-RU')}</span>
+      <dl>${x.answers.map(r => `<dt>${esc(r.q)}</dt><dd>${esc(r.a) || '—'}</dd>`).join('')}</dl>
+      <label for="st_${x.id}">Статус</label><select id="st_${x.id}">${f.statuses.map(s => `<option ${s===x.status?'selected':''}>${esc(s)}</option>`).join('')}</select>
+      <button class="btn" data-ct="setStatus" data-id="${x.id}">Сохранить статус</button></div>`).join('') : '<div class="card mute">Заявлений пока нет.</div>'}`;
+}
+
+/* ============ ПАНЕЛЬ КОНСТРУКТОРА ============ */
+function chips(arr, all, grp, nameKey){
+  return all.length ? all.map(r => `<label class="chk"><input type="checkbox" data-grp="${grp}" value="${r.id}" ${arr.includes(r.id)?'checked':''}> ${esc(r[nameKey])}</label>`).join('') : '<div class="mute">Ролей пока нет — создайте их на вкладке «Роли».</div>';
+}
+
+function row(kind, o){
+  const cnt = CFG.roles.length && kind === 'role' ? Object.values(CFG.assignments).filter(v => v === o.id).length : 0;
+  const title = kind === 'section' ? `${o.icon} ${o.title}` : kind === 'role' ? o.name : o.title;
+  const meta = kind === 'section' ? [o.parent && 'подраздел', o.category, !o.visible && 'скрыт в меню', o.restricted && '🔒 ограничен', o.blocks.length && `блоков: ${o.blocks.length}`]
+    : kind === 'role' ? [`назначено: ${cnt}`, o.global.map(g => GL_N[g]).join(', ')] : [o.category, `полей: ${o.fields.length}`];
+  const b = (a, ic, t, x='') => `<button data-ct="${a}" data-kind="${kind}" data-id="${o.id}" ${x} title="${t}" aria-label="${t}">${ic}</button>`;
+  return `<div class="card item2 ${o.enabled ? '' : 'off'} ${o.parent ? 'subrow' : ''}"><div style="min-width:0"><b>${esc(title)}</b>${o.enabled ? '' : ' <span class="badge rejected">отключён</span>'}
+    <div class="mute">${meta.filter(Boolean).map(esc).join(' · ')}</div></div>
+    <div class="mini">${kind==='section' ? b('move','↑','Выше','data-dir="-1"') + b('move','↓','Ниже','data-dir="1"') + b('open','👁','Открыть') : ''}
+    ${b('edit','✏️','Изменить')}${b('toggle', o.enabled ? '⏸' : '▶️', o.enabled ? 'Отключить' : 'Включить')}${b('del','🗑','Удалить')}</div></div>`;
+}
+const secRows = () => {
+  const top = CFG.sections.filter(s => !CFG.sections.some(p => p.id === s.parent)).sort((a,b) => a.order - b.order);
+  return top.flatMap(s => [s, ...CFG.sections.filter(c => c.parent === s.id).sort((a,b) => a.order - b.order)]).map(s => row('section', s)).join('');
+};
+
+function viewCtor(){
+  if(!canCtor()) return '<div class="card">Нет доступа.</div>';
+  const c = ctx();
+  const S = Perm.glob('settings'), A = Perm.glob('assign');
+  const tabs = [['sections','Разделы',S],['roles','Роли',S],['perms','Права',A||S],['content','Содержимое',S],['forms','Формы',S],['registry','Реестр',S],['io','Импорт / экспорт',S]].filter(t => t[2]);
+  if(!tabs.some(t => t[0] === c.tab)) c.tab = tabs[0][0];
+  const head = `<h2>🧩 Конструктор системы</h2>`;
+  if(c.edit) return head + viewEdit(c);
+  return head + `<div class="seg scroll" role="tablist">${tabs.map(t => `<button data-ct="tab" data-id="${t[0]}" class="${c.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>` + ({
+    sections:() => `<button class="btn" data-ct="new" data-kind="section" style="margin:0 0 12px">+ Новый раздел</button>${secRows() || '<div class="card mute">Разделов пока нет.</div>'}
+      <p class="mute">Чтобы создать подраздел, при создании или изменении раздела выберите родительский раздел. Поддерживается один уровень вложенности.</p>`,
+    roles:() => `<button class="btn" data-ct="new" data-kind="role" style="margin:0 0 12px">+ Новая роль</button>${CFG.roles.map(r => row('role', r)).join('') || '<div class="card mute">Ролей пока нет.</div>'}
+      <p class="mute">Главный администратор определяется настройкой ADMIN_IDS в коде и всегда имеет полный доступ — создавать для него роль не нужно.</p>`,
+    forms:() => `<button class="btn" data-ct="new" data-kind="form" style="margin:0 0 12px">+ Новая форма</button>${CFG.forms.map(f => row('form', f)).join('') || '<div class="card mute">Форм пока нет.</div>'}`,
+    content:() => CFG.sections.length ? `<p class="mute">Выберите раздел, чтобы изменить его страницу.</p>${CFG.sections.map(s => `<div class="card item2"><div><b>${esc(s.icon)} ${esc(s.title)}</b><div class="mute">блоков: ${s.blocks.length}</div></div><div class="mini"><button data-ct="edit" data-kind="section" data-id="${s.id}" data-sub="content">✏️ Содержимое</button></div></div>`).join('')}` : '<div class="card mute">Сначала создайте раздел.</div>',
+    perms:() => viewPerms(A, S),
+    registry:() => viewRegistry(),
+    io:() => viewIO(c),
+  })[c.tab]();
+}
+
+function viewPerms(A, S){
+  return `${A ? `<div class="card"><h3>Назначить роль игроку</h3>
+      <label for="as_user">Telegram-юзернейм игрока</label><input id="as_user" type="text" placeholder="@username" autocapitalize="off">
+      <label for="as_role">Роль</label><select id="as_role">${CFG.roles.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
+      <button class="btn" data-ct="assign">Назначить</button>
+      <p class="mute">Роль привязывается к юзернейму. Главного администратора назначить так нельзя — он задаётся в коде.</p></div>
+      <div class="card"><h3>Назначенные роли</h3>${viewAssign()}</div>` : ''}
+    ${S ? `<div class="card"><h3>Права ролей</h3>${CFG.roles.map(r => `<div class="item2" style="margin-bottom:10px"><div><b style="color:${r.color}">● ${esc(r.name)}</b>
+      <div class="mute">${Object.entries(r.access).filter(([,a]) => a.length).map(([k,a]) => `${esc(CFG.sections.find(s => s.id===k)?.title || '—')}: ${a.map(x => AC_N[x]).join(', ')}`).join('; ') || 'разделы не выбраны'}</div></div>
+      <div class="mini"><button data-ct="edit" data-kind="role" data-id="${r.id}">✏️ Права</button></div></div>`).join('') || '<div class="mute">Ролей пока нет.</div>'}</div>` : ''}`;
+}
+const viewAssign = () => Object.entries(CFG.assignments).map(([u,rid]) => {
+  const r = CFG.roles.find(x => x.id === rid);
+  return `<div class="item2" style="margin-bottom:8px"><div><b>@${esc(u)}</b><div class="mute">${r ? esc(r.name) + (r.enabled ? '' : ' (отключена)') : 'роль удалена'}</div></div><div class="mini"><button data-ct="unassign" data-id="${esc(u)}" title="Снять роль" aria-label="Снять роль">🗑</button></div></div>`;
+}).join('') || '<div class="mute">Пока никому не назначено.</div>';
+
+function viewRegistry(){
+  const g = (t, h) => `<h3 style="margin-top:18px">${t}</h3>${h || '<div class="card mute">Пусто.</div>'}`;
+  return g('Разделы и подразделы', secRows()) +
+    g('Страницы с содержимым', CFG.sections.filter(s => s.blocks.length).map(s => row('section', s)).join('')) +
+    g('Роли', CFG.roles.map(r => row('role', r)).join('')) +
+    g('Формы', CFG.forms.map(f => row('form', f)).join('')) +
+    g('Настройки доступа (назначения ролей)', Perm.glob('assign') ? viewAssign() : '<span class="mute">Нужно право «Назначение ролей».</span>');
+}
+
+function viewIO(c){
+  const imp = c.imp;
+  return `<div class="card"><h3>Экспорт</h3><p class="mute">Вся конфигурация конструктора (без заявлений и данных игроков).</p>
+      <textarea id="exp" readonly style="min-height:140px;font-family:monospace;font-size:.8rem">${esc(JSON.stringify(CFG, null, 2))}</textarea>
+      <div class="row"><button class="btn alt" data-ct="copyExp">Копировать</button><button class="btn alt" data-ct="dlExp">Скачать файл</button></div></div>
+    <div class="card"><h3>Импорт</h3><p class="mute">Вставьте JSON. Сначала он проверяется, текущие настройки не меняются без вашего подтверждения.</p>
+      <textarea id="imp_text" style="min-height:120px;font-family:monospace;font-size:.8rem">${esc(c.impText)}</textarea>
+      <button class="btn" data-ct="impCheck">Проверить</button><div class="err" id="err"></div>
+      ${imp ? `<p>Найдено: разделов — <b>${imp.sections.length}</b>, ролей — <b>${imp.roles.length}</b>, форм — <b>${imp.forms.length}</b>, назначений — <b>${Object.keys(imp.assignments).length}</b>.</p>
+      <button class="btn alt" data-ct="impDo" data-id="merge">Добавить к текущим (совпадающие id не меняются)</button>
+      <button class="btn bad" data-ct="impDo" data-id="replace">Заменить всё импортируемым</button>` : ''}</div>`;
+}
+
+/* ---- окна создания / изменения ---- */
+function viewEdit(c){
+  const e = c.edit, back = `<button class="btn alt" data-ct="cancel" style="margin:0 0 12px">← Отмена</button>`;
+  const f = (k, v, ph='') => `data-f="${k}" value="${esc(v)}" placeholder="${esc(ph)}"`;
+  const ck = (k, v, t) => `<label class="chk"><input type="checkbox" data-f="${k}" ${v?'checked':''}> ${t}</label>`;
+  const save = `<button class="btn" data-ct="save">Сохранить</button>`;
+  if(e.kind === 'role') return back + `<div class="card"><h3>${c.isNew ? 'Новая роль' : 'Роль'}</h3>
+    <label>Название</label><input ${f('name', e.name)}>
+    <label>Описание</label><textarea data-f="desc">${esc(e.desc)}</textarea>
+    <label>Цвет</label><input type="color" ${f('color', e.color)} style="height:44px;padding:4px">
+    ${ck('enabled', e.enabled, 'Роль включена')}
+    <h3 style="margin-top:18px">Права по разделам</h3><p class="mute">«Просмотр» — доступ к разделу. Остальные галочки — действия внутри него.</p>
+    <div style="overflow-x:auto"><table class="tbl"><tr><th>Раздел</th>${AC.map(a => `<th>${AC_N[a]}</th>`).join('')}</tr>
+    ${CFG.sections.map(s => `<tr><td>${s.parent ? '↳ ' : ''}${esc(s.icon)} ${esc(s.title)}</td>${AC.map(a => `<td><input type="checkbox" data-acc="${s.id}|${a}" ${e.access[s.id]?.includes(a)?'checked':''} aria-label="${AC_N[a]}: ${esc(s.title)}"></td>`).join('')}</tr>`).join('') || '<tr><td>Нет разделов</td></tr>'}</table></div>
+    <h3 style="margin-top:18px">Общие права</h3>${GL.map(g => `<label class="chk"><input type="checkbox" data-glob="${g}" ${e.global.includes(g)?'checked':''}> ${GL_N[g]}</label>`).join('')}
+    ${save}</div>`;
+  if(e.kind === 'form') return back + `<div class="card"><h3>${c.isNew ? 'Новая форма' : 'Форма'}</h3>
+    <label>Название</label><input ${f('title', e.title)}>
+    <label>Описание</label><textarea data-f="desc">${esc(e.desc)}</textarea>
+    <label>Категория</label><input ${f('category', e.category)}>
+    <label>Где показывать</label><select data-f="sectionId"><option value="">— нигде —</option><option value="home" ${e.sectionId==='home'?'selected':''}>📑 Главная страничка</option>
+      ${CFG.sections.map(s => `<option value="${s.id}" ${e.sectionId===s.id?'selected':''}>${esc(s.icon)} ${esc(s.title)}</option>`).join('')}</select>
+    <label>Кто может подавать (никого не отмечено — все)</label>${chips(e.submitRoles, CFG.roles, 'submitRoles', 'name')}
+    <label>Кто рассматривает (главный администратор — всегда)</label>${chips(e.reviewRoles, CFG.roles, 'reviewRoles', 'name')}
+    <label>Статусы заявлений (по одному в строке; первый — при подаче)</label><textarea data-f="statusesText">${esc(e.statusesText)}</textarea>
+    ${ck('enabled', e.enabled, 'Форма включена')}
+    <h3 style="margin-top:18px">Поля</h3>
+    ${e.fields.map((q,i) => `<div class="blk"><div class="item2"><b>${i+1}. ${FT_N[q.type]}</b><div class="mini">${arrBtns('fields', i)}</div></div>
+      <label>Тип</label><select data-f="fields.${i}.type">${FT.map(t => `<option value="${t}" ${q.type===t?'selected':''}>${FT_N[t]}</option>`).join('')}</select>
+      <label>Название поля</label><input ${f(`fields.${i}.label`, q.label)}>
+      <label>Описание</label><input ${f(`fields.${i}.desc`, q.desc)}>
+      ${['select','radio','multi'].includes(q.type) ? `<label>Варианты (по одному в строке)</label><textarea data-f="fields.${i}.optionsText">${esc(q.optionsText)}</textarea>` : ''}
+      ${ck(`fields.${i}.req`, q.req, 'Обязательное')}</div>`).join('')}
+    <button class="btn alt" data-ct="addField">+ Добавить поле</button>${save}</div>`;
+  // раздел
+  const sub = c.sub;
+  const tabsS = `<div class="seg"><button data-ct="sub" data-id="params" class="${sub==='params'?'on':''}">Параметры</button><button data-ct="sub" data-id="content" class="${sub==='content'?'on':''}">Содержимое</button></div>`;
+  if(sub === 'content') return back + tabsS + `<div class="card"><h3>Содержимое: ${esc(e.title || 'новый раздел')}</h3>
+    <p class="mute">Текст поддерживает выделение: **жирный**. HTML и скрипты не выполняются.</p>
+    ${e.blocks.map((b,i) => `<div class="blk"><div class="item2"><b>${BT_N[b.t]}</b><div class="mini">${arrBtns('blocks', i)}</div></div>${blockFields(b, i)}</div>`).join('') || '<div class="mute">Пока пусто — добавьте блок.</div>'}
+    <div class="addbar">${BT.map(t => `<button data-ct="addBlock" data-id="${t}">+ ${BT_N[t]}</button>`).join('')}</div>${save}</div>`;
+  const parents = CFG.sections.filter(s => !s.parent && s.id !== e.id);
+  return back + tabsS + `<div class="card"><h3>${c.isNew ? 'Новый раздел' : 'Раздел'}</h3>
+    <label>Название</label><input ${f('title', e.title)}>
+    <label>Описание</label><textarea data-f="desc">${esc(e.desc)}</textarea>
+    <label>Иконка (эмодзи)</label><input ${f('icon', e.icon)} maxlength="4">
+    <label>Категория (группа в меню)</label><input ${f('category', e.category, 'Например: Министерства')}>
+    <label>Родительский раздел</label><select data-f="parent"><option value="">— нет (основной раздел) —</option>${parents.map(s => `<option value="${s.id}" ${e.parent===s.id?'selected':''}>${esc(s.icon)} ${esc(s.title)}</option>`).join('')}</select>
+    <label>Положение в меню (меньше — выше)</label><input type="number" ${f('order', e.order)}>
+    ${ck('visible', e.visible, 'Показывать в меню')}${ck('enabled', e.enabled, 'Раздел включён')}${ck('restricted', e.restricted, 'Ограничить доступ ролями')}
+    <label>Роли с доступом (если доступ ограничен)</label>${chips(e.roles, CFG.roles, 'roles', 'name')}
+    ${save}</div>`;
+}
+const arrBtns = (arr, i) => `<button data-ct="itemMove" data-arr="${arr}" data-i="${i}" data-dir="-1" aria-label="Выше">↑</button><button data-ct="itemMove" data-arr="${arr}" data-i="${i}" data-dir="1" aria-label="Ниже">↓</button><button data-ct="itemDel" data-arr="${arr}" data-i="${i}" aria-label="Удалить">🗑</button>`;
+function blockFields(b, i){
+  const inp = (k, l, ph='') => `<label>${l}</label><input data-f="blocks.${i}.${k}" value="${esc(b[k])}" placeholder="${esc(ph)}">`;
+  const ta = (k, l) => `<label>${l}</label><textarea data-f="blocks.${i}.${k}">${esc(b[k])}</textarea>`;
+  return ({h:() => inp('v','Текст заголовка'), p:() => ta('v','Текст'), ul:() => ta('v','Пункты (по одному в строке)'), info:() => ta('v','Текст блока'),
+    a:() => inp('v','Текст ссылки') + inp('v2','Адрес','https://'), img:() => inp('v','Адрес картинки (https://…)') + inp('v2','Описание картинки'),
+    tbl:() => ta('v','Строки таблицы: ячейки через «|», первая строка — заголовок'), hr:() => '<div class="mute">Горизонтальная линия</div>'})[b.t]();
+}
+
+/* ============ ДЕЙСТВИЯ КОНСТРУКТОРА ============ */
+function readEdit(){
+  const e = state.ct?.edit; if(!e) return;
+  const q = s => [...document.querySelectorAll('#page ' + s)];
+  try{
+    q('[data-f]').forEach(el => { const p = el.dataset.f.split('.'), k = p.pop(); let o = e; p.forEach(x => o = o[x]); o[k] = el.type === 'checkbox' ? el.checked : el.value; });
+    new Set(q('[data-grp]').map(el => el.dataset.grp)).forEach(g => { e[g] = q(`[data-grp="${g}"]`).filter(x => x.checked).map(x => x.value) });
+    const acc = q('[data-acc]');
+    if(acc.length){ e.access = {}; acc.filter(x => x.checked).forEach(x => { const [s,a] = x.dataset.acc.split('|'); (e.access[s] ||= []).push(a) }) }
+    const gl = q('[data-glob]'); if(gl.length) e.global = gl.filter(x => x.checked).map(x => x.dataset.glob);
+  }catch(err){}
+}
+
+function validateEdit(e){
+  if(e.kind === 'section'){
+    if(!e.title.trim()) return 'Укажите название раздела.';
+    if(e.parent && CFG.sections.some(s => s.parent === e.id)) return 'У этого раздела есть подразделы — он не может сам стать подразделом.';
+    for(const [i,b] of e.blocks.entries()){
+      if(b.t==='a' && !safeUrl(b.v2)) return `Блок ${i+1}: укажите корректный адрес ссылки (http/https).`;
+      if(b.t==='img' && !safeUrl(b.v,1)) return `Блок ${i+1}: укажите корректный адрес картинки (http/https).`;
+    }
+  }
+  if(e.kind === 'role' && !e.name.trim()) return 'Укажите название роли.';
+  if(e.kind === 'form'){
+    if(!e.title.trim()) return 'Укажите название формы.';
+    if(!e.fields.length) return 'Добавьте хотя бы одно поле.';
+    for(const [i,q] of e.fields.entries()){
+      if(!q.label.trim()) return `Поле ${i+1}: укажите название.`;
+      if(['select','radio','multi'].includes(q.type) && q.optionsText.split('\n').filter(x => x.trim()).length < 2) return `Поле ${i+1}: нужно минимум два варианта.`;
+    }
+  }
+  return '';
+}
+
+const listOf = k => ({section:CFG.sections, role:CFG.roles, form:CFG.forms})[k];
+const clone = o => JSON.parse(JSON.stringify(o));
+
+const ACT = {
+  tab:d => { const c = ctx(); c.tab = d.id; c.edit = null; c.imp = null; rerender() },
+  sub:d => { ctx().sub = d.id; rerender() },
+  cancel:() => { ctx().edit = null; rerender() },
+  new:d => {
+    const c = ctx(); c.sub = 'params'; c.isNew = true;
+    c.edit = d.kind === 'section' ? {kind:'section', id:uid('s'), title:'', desc:'', icon:'📄', category:'', parent:d.parent||'', order:Math.max(0, ...CFG.sections.map(s => s.order)) + 1, visible:true, enabled:true, restricted:false, blocks:[], roles:[]}
+      : d.kind === 'role' ? {kind:'role', id:uid('r'), name:'', desc:'', color:'#27567f', enabled:true, access:{}, global:[]}
+      : {kind:'form', id:uid('f'), title:'', desc:'', category:'', sectionId:'', submitRoles:[], reviewRoles:[], statuses:DEF_ST.slice(), statusesText:DEF_ST.join('\n'), enabled:true, fields:[]};
+    rerender();
+  },
+  edit:d => {
+    const c = ctx(), o = listOf(d.kind).find(x => x.id === d.id); if(!o) return;
+    const e = clone(o); e.kind = d.kind;
+    if(d.kind === 'section') e.roles = CFG.roles.filter(r => r.access[o.id]?.includes('view')).map(r => r.id);
+    if(d.kind === 'form'){ e.fields.forEach(f => f.optionsText = f.options.join('\n')); e.statusesText = e.statuses.join('\n'); }
+    c.edit = e; c.isNew = false; c.sub = d.sub || 'params'; rerender();
+  },
+  async save(){
+    const c = ctx(), e = c.edit; if(!e) return;
+    const err = validateEdit(e); if(err) return note(err);
+    const next = clone(CFG), put = (arr, o) => { const i = arr.findIndex(x => x.id === o.id); i < 0 ? arr.push(o) : arr[i] = o };
+    if(e.kind === 'section'){
+      const {roles, kind, ...s} = e; put(next.sections, s);
+      next.roles.forEach(r => { const a = new Set(r.access[s.id] || []); roles.includes(r.id) ? a.add('view') : a.delete('view'); r.access[s.id] = [...a] });
+    } else if(e.kind === 'role'){ const {kind, ...r} = e; put(next.roles, r); }
+    else {
+      const {kind, statusesText, ...fm} = e;
+      fm.statuses = statusesText.split('\n').map(x => x.trim()).filter(Boolean);
+      fm.fields = fm.fields.map(({optionsText, ...q}) => ({...q, options:(optionsText || '').split('\n').map(x => x.trim()).filter(Boolean)}));
+      put(next.forms, fm);
+    }
+    CFG = cleanCfg(next); await persist(); c.edit = null; rerender();
+  },
+  async toggle(d){
+    const o = listOf(d.kind).find(x => x.id === d.id); if(!o) return;
+    o.enabled = !o.enabled; await persist(); rerender();
+  },
+  open:d => go(d.id),
+  async move(d){
+    const s = CFG.sections.find(x => x.id === d.id); if(!s) return;
+    const sib = CFG.sections.filter(x => x.parent === s.parent).sort((a,b) => a.order - b.order);
+    sib.forEach((x,i) => x.order = i + 1);
+    const i = sib.indexOf(s), j = i + (+d.dir); if(j < 0 || j >= sib.length) return;
+    [sib[i].order, sib[j].order] = [sib[j].order, sib[i].order];
+    await persist(); rerender();
+  },
+  async del(d){
+    let msg, apply;
+    if(d.kind === 'section'){
+      const s = CFG.sections.find(x => x.id === d.id), kids = CFG.sections.filter(x => x.parent === d.id), ids = [d.id, ...kids.map(x => x.id)];
+      const fs = CFG.forms.filter(f => ids.includes(f.sectionId));
+      msg = `Удалить раздел «${s.title}»?` + (kids.length ? `\nВместе с ним удалятся подразделы: ${kids.length}.` : '') + (fs.length ? `\nФормы (${fs.length}) останутся, но перестанут показываться в разделах.` : '') + '\nДействие необратимо.';
+      apply = () => { CFG.sections = CFG.sections.filter(x => !ids.includes(x.id)); CFG.forms.forEach(f => { if(ids.includes(f.sectionId)) f.sectionId = '' }); CFG.roles.forEach(r => ids.forEach(i => delete r.access[i])) };
+    } else if(d.kind === 'role'){
+      const r = CFG.roles.find(x => x.id === d.id), n = Object.values(CFG.assignments).filter(v => v === d.id).length;
+      msg = `Удалить роль «${r.name}»?` + (n ? `\nРоль будет снята у игроков: ${n}.` : '') + '\nДействие необратимо.';
+      apply = () => { CFG.roles = CFG.roles.filter(x => x.id !== d.id); Object.keys(CFG.assignments).forEach(u => { if(CFG.assignments[u] === d.id) delete CFG.assignments[u] });
+        CFG.forms.forEach(f => { f.submitRoles = f.submitRoles.filter(x => x !== d.id); f.reviewRoles = f.reviewRoles.filter(x => x !== d.id) }) };
+    } else {
+      const f = CFG.forms.find(x => x.id === d.id), n = state.subs.filter(x => x.formId === d.id).length;
+      msg = `Удалить форму «${f.title}»?` + (n ? `\nБудут удалены и поданные заявления: ${n}.` : '') + '\nДействие необратимо.';
+      apply = async () => { CFG.forms = CFG.forms.filter(x => x.id !== d.id); await Store.deleteSubmissionsByForm(d.id); state.subs = await Store.listSubmissions() };
+    }
+    if(!(await ask(msg))) return;
+    await apply(); CFG = cleanCfg(CFG); await persist(); rerender();
+  },
+  itemMove:d => { const a = ctx().edit[d.arr], i = +d.i, j = i + (+d.dir); if(j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; rerender() },
+  itemDel:d => { ctx().edit[d.arr].splice(+d.i, 1); rerender() },
+  addBlock:d => { ctx().edit.blocks.push({t:d.id, v:'', v2:''}); rerender() },
+  addField:() => { ctx().edit.fields.push({id:uid('q'), type:'text', label:'', desc:'', req:false, options:[], optionsText:''}); rerender() },
+  async assign(){
+    if(!Perm.glob('assign')) return note('Нет права «Назначение ролей».');
+    const u = norm($('#as_user').value), rid = $('#as_role').value;
+    if(!u) return note('Укажите юзернейм.'); if(!rid) return note('Сначала создайте роль.');
+    CFG.assignments[u] = rid; await persist(); rerender();
+  },
+  async unassign(d){ if(!Perm.glob('assign')) return; delete CFG.assignments[d.id]; await persist(); rerender() },
+  async copyExp(){
+    const t = $('#exp'); try{ await navigator.clipboard.writeText(t.value) }catch(e){ t.select(); document.execCommand?.('copy') }
+    note('Конфигурация скопирована.');
+  },
+  dlExp(){
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(CFG, null, 2)], {type:'application/json'}));
+    a.download = 'ebu-config.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+  impCheck(){
+    const c = ctx(); c.impText = $('#imp_text').value; c.imp = null;
+    try{
+      const p = JSON.parse(c.impText);
+      if(!p || typeof p !== 'object' || !['sections','roles','forms'].some(k => Array.isArray(p[k]))) throw new Error('Не похоже на конфигурацию ЕБУ (нет разделов, ролей или форм).');
+      c.imp = cleanCfg(p);
+    }catch(e){ rerender(); const el = $('#err'); if(el) el.textContent = 'Ошибка: ' + e.message; return; }
+    rerender();
+  },
+  async impDo(d){
+    const c = ctx(), imp = c.imp; if(!imp) return;
+    if(!(await ask(d.id === 'replace' ? 'Текущие настройки конструктора будут ПОЛНОСТЬЮ заменены. Рекомендуем сначала сделать экспорт. Продолжить?' : 'Добавить импортируемые элементы к текущим? Элементы с уже существующим id не изменятся.'))) return;
+    if(d.id === 'replace') CFG = imp;
+    else {
+      const next = clone(CFG);
+      ['sections','roles','forms'].forEach(k => imp[k].forEach(x => { if(!next[k].some(y => y.id === x.id)) next[k].push(x) }));
+      Object.entries(imp.assignments).forEach(([u,r]) => { if(!(u in next.assignments)) next.assignments[u] = r });
+      CFG = cleanCfg(next);
+    }
+    await persist(); c.imp = null; c.impText = ''; rerender(); note('Импорт выполнен.');
+  },
+  /* --- формы игроков --- */
+  fill:d => { state.fill = d.id; rerender(); $('#page')?.scrollTo(0,0) },
+  closeForm:() => { state.fill = state.review = null; rerender() },
+  review:d => { state.review = d.id; rerender(); $('#page')?.scrollTo(0,0) },
+  async submit(){
+    const f = CFG.forms.find(x => x.id === state.fill); if(!f || !Perm.inRoles(f.submitRoles)) return;
+    const err = m => { $('#err').textContent = m; }, answers = [];
+    for(const q of f.fields){
+      const id = 'q_' + q.id, el = document.getElementById(id), grp = [...document.querySelectorAll(`[name="${id}"]`)];
+      let a = '';
+      if(q.type === 'radio') a = grp.find(x => x.checked)?.value || '';
+      else if(q.type === 'multi') a = grp.filter(x => x.checked).map(x => x.value).join(', ');
+      else if(q.type === 'consent') a = el.checked ? 'Да' : '';
+      else if(q.type === 'file') a = el.files[0]?.name || '';
+      else a = (el.value || '').trim();
+      if(q.req && !a) return err(`Заполните: ${q.label}`);
+      if(a && q.type === 'number' && !isFinite(+a)) return err(`Укажите число: ${q.label}`);
+      if(a && q.type === 'url' && !safeUrl(a)) return err(`Укажите корректную ссылку: ${q.label}`);
+      answers.push({q:q.label, a:T(a, 4000)});
+    }
+    await Store.createSubmission({id:uid('r'), formId:f.id, username:state.me?.username || '', answers, status:f.statuses[0], created:Date.now()});
+    state.subs = await Store.listSubmissions(); state.fill = null; rerender(); note('Заявление отправлено.');
+  },
+  async setStatus(d){
+    const f = CFG.forms.find(x => x.id === state.review); if(!f || !Perm.canReview(f)) return;
+    const st = $('#st_' + d.id).value; if(!f.statuses.includes(st)) return;
+    await Store.updateSubmission(d.id, {status:st}); state.subs = await Store.listSubmissions(); rerender(); note('Статус сохранён.');
+  },
+};
+async function onCtClick(e){
+  const el = e.target.closest('[data-ct]'); if(!el || !ACT[el.dataset.ct]) return;
+  readEdit(); await ACT[el.dataset.ct](el.dataset, el);
+}
+function bindCtor(){ $('#page')?.addEventListener('click', onCtClick); }
+
 /* ============ ЗАПУСК ============ */
 (async () => {
+  await loadCfg(); state.subs = await Store.listSubmissions();
   state.me = await loadMe();
   state.screen = state.me ? 'main' : 'auth';
   render();
