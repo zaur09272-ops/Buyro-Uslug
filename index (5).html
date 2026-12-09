@@ -100,6 +100,8 @@ a{color:var(--accent)}
 .tbl th,.tbl td{border:1px solid var(--line);padding:6px 8px;text-align:left;font-size:.9rem}
 .tbl th{background:var(--tint)}.tbl td input{width:auto}
 .info{border-left:4px solid var(--accent);background:var(--tint);border-radius:8px;padding:10px 14px;margin:12px 0}
+.cathead{font-family:Georgia,serif;font-weight:700;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid var(--ink)}
+.catlist{margin:-6px 0 12px 12px;color:var(--mute);font-size:.85rem}
 </style>
 </head>
 <body>
@@ -258,13 +260,13 @@ async function loadMe(){
 /* ============ РАЗДЕЛЫ (реестр навигации) ============
    Чтобы добавить раздел: допишите объект сюда — он сам появится в боковой панели. */
 const SECTIONS = [
-  {id:'admin',   icon:'🛡️', title:'Возможности администратора', show:() => isAdmin, render:viewAdmin},
+  {id:'admin',   icon:'🛡️', title:'Заявки на регистрацию',     show:() => isAdmin, render:viewAdmin},
   {id:'constructor', icon:'🧩', title:'Конструктор системы', show:() => canCtor(), render:viewCtor},
   {id:'players', icon:'👥', title:'Список игроков',             show:() => isAdmin, render:viewPlayers},
   {id:'home',    icon:'📑', title:'Главная страничка',          show:() => true,    render:viewHomeX},
   {id:'cabinet', icon:'🗄️', title:'Личный кабинет',             show:() => true,    render:viewCabinet},
 ];
-const visibleSections = () => [...SECTIONS.filter(s => s.show()), ...dynSections()];
+const visibleSections = () => navItems();   // единая модель меню: встроенные и созданные разделы
 
 /* ============ ВЁРСТКА ============ */
 function render(){
@@ -307,6 +309,7 @@ const LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="cu
 
 function viewShell(){
   const cur = visibleSections().find(s => s.id === state.section) || SECTIONS.find(s => s.id === 'home') || SECTIONS[0];
+  state.section = cur.id;   // если раздел отключили, скрыли или закрыли — мягко возвращаем на доступную страницу
   const a = state.me;
   return `<div class="shell">
     <aside class="side" id="side" aria-label="Навигация">
@@ -594,6 +597,11 @@ const GL_N = {settings:'Управление настройками',assign:'Н�
 const FT_N = {text:'Короткий текст',textarea:'Длинный текст',number:'Число',date:'Дата',select:'Выпадающий список',radio:'Выбор одного',multi:'Выбор нескольких',consent:'Флажок согласия',url:'Ссылка',file:'Файл (только имя)'};
 const BT_N = {h:'Заголовок',p:'Текст',ul:'Список',a:'Ссылка',img:'Изображение',hr:'Разделитель',tbl:'Таблица',info:'Инфо-блок'};
 const DEF_ST = ['На рассмотрении','Принята','Отклонена'];
+/* Категории по умолчанию и начальное размещение встроенных разделов */
+const DEF_CATS = [{id:'c_main', name:'Главная информация', desc:'', order:1, enabled:true}, {id:'c_admin', name:'Возможности администратора', desc:'', order:2, enabled:true}];
+const DEF_BI = {home:['c_main',1], cabinet:['c_main',2], admin:['c_admin',1], players:['c_admin',2], constructor:['c_admin',3]};
+const BUILTIN_IDS = Object.keys(DEF_BI);
+const cmpO = (a, b) => a.order - b.order;
 const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /** Проверка и очистка конфигурации (используется при каждом сохранении и при импорте) */
@@ -602,12 +610,26 @@ function cleanCfg(c){
   const arr = x => Array.isArray(x) ? x : [], seen = new Set();
   const id = (v, p) => { v = T(v, 60).replace(/[^\w-]/g, ''); if(!v || seen.has(v)) v = uid(p); seen.add(v); return v };
   const hex = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#27567f';
+  // Категории. Нет списка (старая конфигурация или первый запуск) — создаём стандартные.
+  const hasCats = Array.isArray(c.categories);
+  const cats = (hasCats ? c.categories : DEF_CATS).map(k => ({id:id(k?.id,'c'), name:T(k?.name,60).trim()||'Без названия', desc:T(k?.desc,300), order:+k?.order||0, enabled:k?.enabled!==false}));
+  // Миграция: раздел может хранить id категории или старое текстовое название — название превращается в категорию.
+  const catOf = v => {
+    v = T(v,80).trim(); if(!v) return '';
+    if(cats.some(k => k.id === v)) return v;
+    const k = cats.find(x => x.name.toLowerCase() === v.toLowerCase()); if(k) return k.id;
+    const nk = {id:id(null,'c'), name:T(v,60), desc:'', order:Math.max(0, ...cats.map(x => x.order)) + 1, enabled:true};
+    cats.push(nk); return nk.id;
+  };
   const sections = arr(c.sections).map(s => ({
     id:id(s?.id,'s'), title:T(s?.title,80)||'Без названия', desc:T(s?.desc,500), icon:T(s?.icon,8)||'📄',
-    category:T(s?.category,40), parent:T(s?.parent,60), order:+s?.order||0,
+    category:(s?.parent && arr(c.sections).some(x => x?.id === s.parent)) ? '' : catOf(s?.category), parent:T(s?.parent,60), order:+s?.order||0,
     visible:s?.visible!==false, enabled:s?.enabled!==false, restricted:!!s?.restricted,
     blocks:arr(s?.blocks).filter(b => BT.includes(b?.t)).slice(0,200).map(b => ({t:b.t, v:T(b.v,4000), v2:T(b.v2,500)})),
   }));
+  // Иерархия: родитель существует и сам является основным разделом; подраздел живёт в категории родителя.
+  sections.forEach(s => { const p = sections.find(x => x.id === s.parent); if(!p || p.id === s.id || p.parent) s.parent = ''; });
+  sections.forEach(s => { if(s.parent) s.category = sections.find(x => x.id === s.parent).category; });
   const roles = arr(c.roles).map(r => ({
     id:id(r?.id,'r'), name:T(r?.name,60)||'Без названия', desc:T(r?.desc,300), color:hex(r?.color),
     enabled:r?.enabled!==false,
@@ -630,12 +652,25 @@ function cleanCfg(c){
   const assignments = {};
   Object.entries(c.assignments && typeof c.assignments === 'object' ? c.assignments : {})
     .forEach(([k,v]) => { if(typeof v === 'string' && norm(k)) assignments[T(norm(k),60)] = T(v,60); });
-  return {v:1, sections, roles, forms, assignments};
+  const builtin = BUILTIN_IDS.map(b => {
+    const r = arr(c.builtin).find(x => x?.id === b);
+    return {id:b, category: r ? (cats.some(k => k.id === r.category) ? r.category : '') : (hasCats ? '' : DEF_BI[b][0]), order: r ? (+r.order||0) : DEF_BI[b][1]};
+  });
+  // Нормализация порядка: категории 1..n; внутри каждой категории (и внутри родителя) разделы 1..n независимо
+  cats.sort(cmpO).forEach((k,i) => k.order = i + 1);
+  const grp = new Map();
+  [...builtin, ...sections].forEach(r => { const key = r.parent ? 'p:' + r.parent : 'c:' + (r.category || ''); if(!grp.has(key)) grp.set(key, []); grp.get(key).push(r) });
+  grp.forEach(g => g.sort(cmpO).forEach((r,i) => r.order = i + 1));
+  return {v:2, categories:cats, builtin, sections, roles, forms, assignments};
 }
 
 let CFG = cleanCfg(null);
 Object.assign(state, {subs:[], ct:null, fill:null, review:null});
-async function loadCfg(){ CFG = cleanCfg(await Store.getConfig()); }
+async function loadCfg(){
+  const raw = await Store.getConfig();
+  CFG = cleanCfg(raw);
+  if(isAdmin && (!raw || raw.v !== 2)) await persist();   // сохраняем результат миграции старой конфигурации
+}
 async function persist(){ await Store.saveConfig(CFG); }
 const ask = m => new Promise(r => { try{ tg?.showConfirm ? tg.showConfirm(m, r) : r(confirm(m)) }catch(e){ r(confirm(m)) } });
 const note = m => { try{ tg?.showAlert ? tg.showAlert(m) : alert(m) }catch(e){ alert(m) } };
@@ -649,6 +684,7 @@ const Perm = {
   can(a, secId){
     if(isAdmin) return true;
     const s = CFG.sections.find(x => x.id === secId); if(!s || !s.enabled) return false;
+    if(a === 'view' && s.parent && !this.can('view', s.parent)) return false;   // подраздел не виден без доступа к родителю
     if(a === 'view' && !s.restricted) return true;
     return !!this.role()?.access[secId]?.includes(a);
   },
@@ -658,23 +694,32 @@ const Perm = {
 const canCtor = () => Perm.glob('settings') || Perm.glob('assign');
 
 /* ============ ПОЛЬЗОВАТЕЛЬСКИЕ РАЗДЕЛЫ ============ */
-function dynSections(){
-  return CFG.sections.filter(s => Perm.can('view', s.id))
-    .map(s => ({id:s.id, icon:s.icon, title:s.title, dyn:true, sec:s, render:() => viewCustom(s)}));
+/** Единый список пунктов меню: встроенные и созданные разделы в одной модели */
+function navItems(){
+  const res = [];
+  SECTIONS.forEach(b => {
+    if(!b.show()) return;
+    const r = CFG.builtin.find(x => x.id === b.id) || {category:'', order:999};
+    res.push({id:b.id, icon:b.icon, title:b.title, builtin:true, category:r.category, order:r.order, parent:'', visible:true, enabled:true, render:b.render});
+  });
+  CFG.sections.forEach(s => {
+    if(!Perm.can('view', s.id)) return;
+    const k = CFG.categories.find(x => x.id === s.category);
+    if(!isAdmin && k && !k.enabled) return;          // отключённая категория закрывает свои разделы для игроков
+    res.push({id:s.id, icon:s.icon, title:s.title, sec:s, category:s.category, order:s.order, parent:s.parent, visible:s.visible, enabled:s.enabled, render:() => viewCustom(s)});
+  });
+  return res;
 }
 
 function navHtml(cur){
   const btn = (s, sub) => `<button data-nav="${s.id}" class="${sub?'sub':''}" ${s.id===cur.id?'aria-current="page"':''}><span class="ic">${esc(s.icon)}</span>${esc(s.title)}</button>`;
-  const vs = visibleSections(), groups = new Map();
-  const put = (g, h) => groups.set(g, (groups.get(g) || '') + h);
-  vs.filter(s => !s.dyn).forEach(s => put('Разделы', btn(s)));
-  const dyn = vs.filter(s => s.dyn && s.sec.enabled && s.sec.visible).sort((a,b) => a.sec.order - b.sec.order);
-  dyn.filter(s => !CFG.sections.some(p => p.id === s.sec.parent)).forEach(s => {
-    const g = s.sec.category || 'Разделы';
-    put(g, btn(s));
-    dyn.filter(c => c.sec.parent === s.id).forEach(c => put(g, btn(c, 1)));
-  });
-  return [...groups].map(([g,h]) => `<div class="nav-title">${esc(g)}</div>${h}`).join('');
+  const menu = navItems().filter(i => i.enabled && i.visible);
+  const block = cid => menu.filter(i => !i.parent && i.category === cid).sort(cmpO)
+    .map(s => btn(s) + menu.filter(c => c.parent === s.id).sort(cmpO).map(c => btn(c, 1)).join('')).join('');
+  let h = '';
+  CFG.categories.filter(k => k.enabled).sort(cmpO).forEach(k => { const b = block(k.id); if(b) h += `<div class="nav-title">${esc(k.name)}</div>${b}`; });
+  const rest = block(''); if(rest) h += `<div class="nav-title">Без категории</div>${rest}`;
+  return h;
 }
 
 const rich = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
@@ -764,33 +809,60 @@ function chips(arr, all, grp, nameKey){
   return all.length ? all.map(r => `<label class="chk"><input type="checkbox" data-grp="${grp}" value="${r.id}" ${arr.includes(r.id)?'checked':''}> ${esc(r[nameKey])}</label>`).join('') : '<div class="mute">Ролей пока нет — создайте их на вкладке «Роли».</div>';
 }
 
+const SEC_META = id => SECTIONS.find(s => s.id === id);
+const catName = id => CFG.categories.find(k => k.id === id)?.name || '';
+const allRefs = () => [...CFG.builtin, ...CFG.sections];
+const bTitle = x => { const m = SEC_META(x.id); return m ? `${m.icon} ${m.title}` : x.id };
+const inCat = cid => allRefs().filter(x => !x.parent && x.category === cid).sort(cmpO);
+const countIn = cid => allRefs().filter(x => x.category === cid).length;
+const itemTitle = x => 'blocks' in x ? `${x.icon} ${x.title}` : bTitle(x);
+
 function row(kind, o){
-  const cnt = CFG.roles.length && kind === 'role' ? Object.values(CFG.assignments).filter(v => v === o.id).length : 0;
-  const title = kind === 'section' ? `${o.icon} ${o.title}` : kind === 'role' ? o.name : o.title;
-  const meta = kind === 'section' ? [o.parent && 'подраздел', o.category, !o.visible && 'скрыт в меню', o.restricted && '🔒 ограничен', o.blocks.length && `блоков: ${o.blocks.length}`]
-    : kind === 'role' ? [`назначено: ${cnt}`, o.global.map(g => GL_N[g]).join(', ')] : [o.category, `полей: ${o.fields.length}`];
+  const cnt = kind === 'role' ? Object.values(CFG.assignments).filter(v => v === o.id).length : 0;
+  const title = kind === 'section' ? `${o.icon} ${o.title}` : kind === 'builtin' ? bTitle(o) : kind === 'category' ? `📁 ${o.name}` : kind === 'role' ? o.name : o.title;
+  const meta = ({
+    section:() => [o.parent && 'подраздел', o.category ? '📁 ' + catName(o.category) : 'без категории', !o.visible && 'скрыт в меню', o.restricted && '🔒 ограничен', o.blocks.length && `блоков: ${o.blocks.length}`],
+    builtin:() => ['встроенный', o.category ? '📁 ' + catName(o.category) : 'без категории'],
+    category:() => [`разделов: ${countIn(o.id)}`, o.desc],
+    role:() => [`назначено: ${cnt}`, o.global.map(g => GL_N[g]).join(', ')],
+    form:() => [o.category, `полей: ${o.fields.length}`],
+  })[kind]();
   const b = (a, ic, t, x='') => `<button data-ct="${a}" data-kind="${kind}" data-id="${o.id}" ${x} title="${t}" aria-label="${t}">${ic}</button>`;
-  return `<div class="card item2 ${o.enabled ? '' : 'off'} ${o.parent ? 'subrow' : ''}"><div style="min-width:0"><b>${esc(title)}</b>${o.enabled ? '' : ' <span class="badge rejected">отключён</span>'}
+  const movable = ['section','builtin','category'].includes(kind), togg = !['builtin'].includes(kind);
+  const canOpen = kind === 'section' || (kind === 'builtin' && visibleSections().some(s => s.id === o.id));
+  const off = o.enabled === false;
+  return `<div class="card item2 ${off ? 'off' : ''} ${o.parent ? 'subrow' : ''}"><div style="min-width:0"><b>${esc(title)}</b>${off ? ' <span class="badge rejected">отключён</span>' : ''}
     <div class="mute">${meta.filter(Boolean).map(esc).join(' · ')}</div></div>
-    <div class="mini">${kind==='section' ? b('move','↑','Выше','data-dir="-1"') + b('move','↓','Ниже','data-dir="1"') + b('open','👁','Открыть') : ''}
-    ${b('edit','✏️','Изменить')}${b('toggle', o.enabled ? '⏸' : '▶️', o.enabled ? 'Отключить' : 'Включить')}${b('del','🗑','Удалить')}</div></div>`;
+    <div class="mini">${movable ? b('move','↑','Выше','data-dir="-1"') + b('move','↓','Ниже','data-dir="1"') : ''}${canOpen ? b('open','👁','Открыть') : ''}
+    ${b('edit','✏️', kind === 'builtin' ? 'Изменить категорию' : 'Изменить')}${togg ? b('toggle', off ? '▶️' : '⏸', off ? 'Включить' : 'Отключить') : ''}${kind === 'builtin' ? '' : b('del','🗑','Удалить')}</div></div>`;
 }
-const secRows = () => {
-  const top = CFG.sections.filter(s => !CFG.sections.some(p => p.id === s.parent)).sort((a,b) => a.order - b.order);
-  return top.flatMap(s => [s, ...CFG.sections.filter(c => c.parent === s.id).sort((a,b) => a.order - b.order)]).map(s => row('section', s)).join('');
-};
+const rowFor = x => row('blocks' in x ? 'section' : 'builtin', x);
+
+/** Иерархия меню: категория → разделы → подразделы (встроенные и созданные вместе) */
+function structureHtml(){
+  const grp = (name, cid, k) => {
+    const items = inCat(cid);
+    return `<div class="cathead">📁 ${esc(name)} <span class="mute">· разделов: ${countIn(cid)}</span>${k && !k.enabled ? ' <span class="badge rejected">отключена</span>' : ''}</div>
+      ${items.map(x => rowFor(x) + ('blocks' in x || true ? CFG.sections.filter(c => c.parent === x.id).sort(cmpO).map(c => row('section', c)).join('') : '')).join('') || '<div class="card mute">В этой категории пока нет разделов.</div>'}`;
+  };
+  return CFG.categories.map(k => grp(k.name, k.id, k)).join('') + grp('Без категории', '', null);
+}
 
 function viewCtor(){
   if(!canCtor()) return '<div class="card">Нет доступа.</div>';
   const c = ctx();
   const S = Perm.glob('settings'), A = Perm.glob('assign');
-  const tabs = [['sections','Разделы',S],['roles','Роли',S],['perms','Права',A||S],['content','Содержимое',S],['forms','Формы',S],['registry','Реестр',S],['io','Импорт / экспорт',S]].filter(t => t[2]);
+  const tabs = [['categories','Категории',S],['sections','Разделы',S],['roles','Роли',S],['perms','Права',A||S],['content','Содержимое',S],['forms','Формы',S],['registry','Реестр',S],['io','Импорт / экспорт',S]].filter(t => t[2]);
   if(!tabs.some(t => t[0] === c.tab)) c.tab = tabs[0][0];
   const head = `<h2>🧩 Конструктор системы</h2>`;
   if(c.edit) return head + viewEdit(c);
   return head + `<div class="seg scroll" role="tablist">${tabs.map(t => `<button data-ct="tab" data-id="${t[0]}" class="${c.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>` + ({
-    sections:() => `<button class="btn" data-ct="new" data-kind="section" style="margin:0 0 12px">+ Новый раздел</button>${secRows() || '<div class="card mute">Разделов пока нет.</div>'}
-      <p class="mute">Чтобы создать подраздел, при создании или изменении раздела выберите родительский раздел. Поддерживается один уровень вложенности.</p>`,
+    categories:() => `<p class="mute">Категории — это заголовки групп в боковом меню. Удаление категории <b>не удаляет</b> её разделы: они переходят в «Без категории».</p>
+      <button class="btn" data-ct="new" data-kind="category" style="margin:0 0 12px">+ Новая категория</button>
+      ${CFG.categories.map(k => row('category', k) + `<div class="catlist">${inCat(k.id).map(x => esc(itemTitle(x))).join(' · ') || 'Пока пусто'}</div>`).join('') || '<div class="card mute">Категорий пока нет — все разделы показываются в группе «Без категории».</div>'}
+      <div class="card"><b>Без категории</b> · разделов: ${countIn('')}<div class="mute">${inCat('').map(x => esc(itemTitle(x))).join(' · ') || 'Пока пусто'}</div></div>`,
+    sections:() => `<p class="mute">Порядок ↑↓ меняется только внутри своей категории. Категорию раздела можно сменить кнопкой ✏️. У встроенных разделов (Главная, Личный кабинет и др.) меняются категория и порядок, остальное остаётся прежним.</p>
+      <button class="btn" data-ct="new" data-kind="section" style="margin:0 0 12px">+ Новый раздел</button>${structureHtml()}`,
     roles:() => `<button class="btn" data-ct="new" data-kind="role" style="margin:0 0 12px">+ Новая роль</button>${CFG.roles.map(r => row('role', r)).join('') || '<div class="card mute">Ролей пока нет.</div>'}
       <p class="mute">Главный администратор определяется настройкой ADMIN_IDS в коде и всегда имеет полный доступ — создавать для него роль не нужно.</p>`,
     forms:() => `<button class="btn" data-ct="new" data-kind="form" style="margin:0 0 12px">+ Новая форма</button>${CFG.forms.map(f => row('form', f)).join('') || '<div class="card mute">Форм пока нет.</div>'}`,
@@ -819,7 +891,8 @@ const viewAssign = () => Object.entries(CFG.assignments).map(([u,rid]) => {
 
 function viewRegistry(){
   const g = (t, h) => `<h3 style="margin-top:18px">${t}</h3>${h || '<div class="card mute">Пусто.</div>'}`;
-  return g('Разделы и подразделы', secRows()) +
+  return g('Категории', CFG.categories.map(k => row('category', k)).join('')) +
+    g('Структура меню: категории, разделы, подразделы', structureHtml()) +
     g('Страницы с содержимым', CFG.sections.filter(s => s.blocks.length).map(s => row('section', s)).join('')) +
     g('Роли', CFG.roles.map(r => row('role', r)).join('')) +
     g('Формы', CFG.forms.map(f => row('form', f)).join('')) +
@@ -834,7 +907,7 @@ function viewIO(c){
     <div class="card"><h3>Импорт</h3><p class="mute">Вставьте JSON. Сначала он проверяется, текущие настройки не меняются без вашего подтверждения.</p>
       <textarea id="imp_text" style="min-height:120px;font-family:monospace;font-size:.8rem">${esc(c.impText)}</textarea>
       <button class="btn" data-ct="impCheck">Проверить</button><div class="err" id="err"></div>
-      ${imp ? `<p>Найдено: разделов — <b>${imp.sections.length}</b>, ролей — <b>${imp.roles.length}</b>, форм — <b>${imp.forms.length}</b>, назначений — <b>${Object.keys(imp.assignments).length}</b>.</p>
+      ${imp ? `<p>Найдено: категорий — <b>${imp.categories.length}</b>, разделов — <b>${imp.sections.length}</b>, ролей — <b>${imp.roles.length}</b>, форм — <b>${imp.forms.length}</b>, назначений — <b>${Object.keys(imp.assignments).length}</b>.</p>
       <button class="btn alt" data-ct="impDo" data-id="merge">Добавить к текущим (совпадающие id не меняются)</button>
       <button class="btn bad" data-ct="impDo" data-id="replace">Заменить всё импортируемым</button>` : ''}</div>`;
 }
@@ -845,6 +918,14 @@ function viewEdit(c){
   const f = (k, v, ph='') => `data-f="${k}" value="${esc(v)}" placeholder="${esc(ph)}"`;
   const ck = (k, v, t) => `<label class="chk"><input type="checkbox" data-f="${k}" ${v?'checked':''}> ${t}</label>`;
   const save = `<button class="btn" data-ct="save">Сохранить</button>`;
+  const catSel = v => `<select data-f="category"><option value="">— Без категории —</option>${CFG.categories.map(k => `<option value="${k.id}" ${v===k.id?'selected':''}>${esc(k.name)}${k.enabled ? '' : ' (отключена)'}</option>`).join('')}</select>`;
+  if(e.kind === 'category') return back + `<div class="card"><h3>${c.isNew ? 'Новая категория' : 'Категория'}</h3>
+    <label>Название</label><input ${f('name', e.name)}>
+    <label>Описание (необязательно)</label><textarea data-f="desc">${esc(e.desc)}</textarea>
+    ${ck('enabled', e.enabled, 'Категория включена')}<p class="mute">Отключённая категория и её разделы не показываются игрокам в меню. Сами разделы не меняются.</p>${save}</div>`;
+  if(e.kind === 'builtin') return back + `<div class="card"><h3>${esc(bTitle(e))}</h3>
+    <p class="mute">Встроенный раздел: его работа и доступ не меняются, выбирается только категория. При смене категории раздел встаёт в её конец.</p>
+    <label>Категория</label>${catSel(e.category)}${save}</div>`;
   if(e.kind === 'role') return back + `<div class="card"><h3>${c.isNew ? 'Новая роль' : 'Роль'}</h3>
     <label>Название</label><input ${f('name', e.name)}>
     <label>Описание</label><textarea data-f="desc">${esc(e.desc)}</textarea>
@@ -885,7 +966,7 @@ function viewEdit(c){
     <label>Название</label><input ${f('title', e.title)}>
     <label>Описание</label><textarea data-f="desc">${esc(e.desc)}</textarea>
     <label>Иконка (эмодзи)</label><input ${f('icon', e.icon)} maxlength="4">
-    <label>Категория (группа в меню)</label><input ${f('category', e.category, 'Например: Министерства')}>
+    <label>Категория (группа в меню)</label>${catSel(e.category)}<div class="mute">Подраздел всегда находится в категории родителя.</div>
     <label>Родительский раздел</label><select data-f="parent"><option value="">— нет (основной раздел) —</option>${parents.map(s => `<option value="${s.id}" ${e.parent===s.id?'selected':''}>${esc(s.icon)} ${esc(s.title)}</option>`).join('')}</select>
     <label>Положение в меню (меньше — выше)</label><input type="number" ${f('order', e.order)}>
     ${ck('visible', e.visible, 'Показывать в меню')}${ck('enabled', e.enabled, 'Раздел включён')}${ck('restricted', e.restricted, 'Ограничить доступ ролями')}
@@ -924,6 +1005,7 @@ function validateEdit(e){
     }
   }
   if(e.kind === 'role' && !e.name.trim()) return 'Укажите название роли.';
+  if(e.kind === 'category' && !e.name.trim()) return 'Укажите название категории.';
   if(e.kind === 'form'){
     if(!e.title.trim()) return 'Укажите название формы.';
     if(!e.fields.length) return 'Добавьте хотя бы одно поле.';
@@ -935,7 +1017,7 @@ function validateEdit(e){
   return '';
 }
 
-const listOf = k => ({section:CFG.sections, role:CFG.roles, form:CFG.forms})[k];
+const listOf = k => ({section:CFG.sections, role:CFG.roles, form:CFG.forms, category:CFG.categories})[k];
 const clone = o => JSON.parse(JSON.stringify(o));
 
 const ACT = {
@@ -944,14 +1026,18 @@ const ACT = {
   cancel:() => { ctx().edit = null; rerender() },
   new:d => {
     const c = ctx(); c.sub = 'params'; c.isNew = true;
-    c.edit = d.kind === 'section' ? {kind:'section', id:uid('s'), title:'', desc:'', icon:'📄', category:'', parent:d.parent||'', order:Math.max(0, ...CFG.sections.map(s => s.order)) + 1, visible:true, enabled:true, restricted:false, blocks:[], roles:[]}
+    c.edit = d.kind === 'section' ? {kind:'section', id:uid('s'), title:'', desc:'', icon:'📄', category:'', parent:d.parent||'', order:1e6, origCat:'', origParent:d.parent||'', visible:true, enabled:true, restricted:false, blocks:[], roles:[]}
+      : d.kind === 'category' ? {kind:'category', id:uid('c'), name:'', desc:'', order:1e6, enabled:true}
       : d.kind === 'role' ? {kind:'role', id:uid('r'), name:'', desc:'', color:'#27567f', enabled:true, access:{}, global:[]}
       : {kind:'form', id:uid('f'), title:'', desc:'', category:'', sectionId:'', submitRoles:[], reviewRoles:[], statuses:DEF_ST.slice(), statusesText:DEF_ST.join('\n'), enabled:true, fields:[]};
     rerender();
   },
   edit:d => {
-    const c = ctx(), o = listOf(d.kind).find(x => x.id === d.id); if(!o) return;
+    const c = ctx();
+    if(d.kind === 'builtin'){ const r = CFG.builtin.find(x => x.id === d.id); if(!r) return; c.edit = {kind:'builtin', id:r.id, category:r.category, origCat:r.category, order:r.order}; c.isNew = false; c.sub = 'params'; return rerender(); }
+    const o = listOf(d.kind).find(x => x.id === d.id); if(!o) return;
     const e = clone(o); e.kind = d.kind;
+    if(d.kind === 'section'){ e.origCat = o.category; e.origParent = o.parent; }
     if(d.kind === 'section') e.roles = CFG.roles.filter(r => r.access[o.id]?.includes('view')).map(r => r.id);
     if(d.kind === 'form'){ e.fields.forEach(f => f.optionsText = f.options.join('\n')); e.statusesText = e.statuses.join('\n'); }
     c.edit = e; c.isNew = false; c.sub = d.sub || 'params'; rerender();
@@ -959,11 +1045,18 @@ const ACT = {
   async save(){
     const c = ctx(), e = c.edit; if(!e) return;
     const err = validateEdit(e); if(err) return note(err);
+    if(e.kind === 'category' && CFG.categories.some(k => k.id !== e.id && k.name.trim().toLowerCase() === e.name.trim().toLowerCase())
+       && !(await ask(`Категория «${e.name.trim()}» уже существует. Всё равно сохранить дубликат?`))) return;
     const next = clone(CFG), put = (arr, o) => { const i = arr.findIndex(x => x.id === o.id); i < 0 ? arr.push(o) : arr[i] = o };
     if(e.kind === 'section'){
-      const {roles, kind, ...s} = e; put(next.sections, s);
+      const {roles, kind, origCat, origParent, ...s} = e;
+      if(s.parent) s.category = next.sections.find(x => x.id === s.parent)?.category || '';
+      if(s.category !== origCat || s.parent !== origParent) s.order = 1e6;      // при переносе — в конец новой группы
+      put(next.sections, s);
       next.roles.forEach(r => { const a = new Set(r.access[s.id] || []); roles.includes(r.id) ? a.add('view') : a.delete('view'); r.access[s.id] = [...a] });
-    } else if(e.kind === 'role'){ const {kind, ...r} = e; put(next.roles, r); }
+    } else if(e.kind === 'category'){ const {kind, ...k} = e; put(next.categories, k); }
+    else if(e.kind === 'builtin'){ put(next.builtin, {id:e.id, category:e.category, order:e.category !== e.origCat ? 1e6 : e.order}); }
+    else if(e.kind === 'role'){ const {kind, ...r} = e; put(next.roles, r); }
     else {
       const {kind, statusesText, ...fm} = e;
       fm.statuses = statusesText.split('\n').map(x => x.trim()).filter(Boolean);
@@ -978,16 +1071,21 @@ const ACT = {
   },
   open:d => go(d.id),
   async move(d){
-    const s = CFG.sections.find(x => x.id === d.id); if(!s) return;
-    const sib = CFG.sections.filter(x => x.parent === s.parent).sort((a,b) => a.order - b.order);
+    const r = d.kind === 'category' ? CFG.categories.find(x => x.id === d.id) : (d.kind === 'builtin' ? CFG.builtin : CFG.sections).find(x => x.id === d.id);
+    if(!r) return;
+    const sib = (d.kind === 'category' ? CFG.categories : allRefs().filter(x => r.parent ? x.parent === r.parent : (!x.parent && x.category === r.category))).slice().sort(cmpO);
     sib.forEach((x,i) => x.order = i + 1);
-    const i = sib.indexOf(s), j = i + (+d.dir); if(j < 0 || j >= sib.length) return;
+    const i = sib.indexOf(r), j = i + (+d.dir); if(j < 0 || j >= sib.length) return;
     [sib[i].order, sib[j].order] = [sib[j].order, sib[i].order];
-    await persist(); rerender();
+    CFG = cleanCfg(CFG); await persist(); rerender();
   },
   async del(d){
     let msg, apply;
-    if(d.kind === 'section'){
+    if(d.kind === 'category'){
+      const k = CFG.categories.find(x => x.id === d.id), n = countIn(d.id);
+      msg = `Удалить категорию «${k.name}»?\nРазделов внутри: ${n}.\n` + (n ? 'Разделы НЕ удаляются: они останутся на месте и перейдут в «Без категории». Их содержимое, формы, права и ссылки сохранятся.' : 'Категория пуста.');
+      apply = () => { allRefs().forEach(x => { if(x.category === d.id){ x.category = ''; x.order = 1e6 + x.order } }); CFG.categories = CFG.categories.filter(x => x.id !== d.id) };
+    } else if(d.kind === 'section'){
       const s = CFG.sections.find(x => x.id === d.id), kids = CFG.sections.filter(x => x.parent === d.id), ids = [d.id, ...kids.map(x => x.id)];
       const fs = CFG.forms.filter(f => ids.includes(f.sectionId));
       msg = `Удалить раздел «${s.title}»?` + (kids.length ? `\nВместе с ним удалятся подразделы: ${kids.length}.` : '') + (fs.length ? `\nФормы (${fs.length}) останутся, но перестанут показываться в разделах.` : '') + '\nДействие необратимо.';
@@ -1028,7 +1126,7 @@ const ACT = {
     const c = ctx(); c.impText = $('#imp_text').value; c.imp = null;
     try{
       const p = JSON.parse(c.impText);
-      if(!p || typeof p !== 'object' || !['sections','roles','forms'].some(k => Array.isArray(p[k]))) throw new Error('Не похоже на конфигурацию ЕБУ (нет разделов, ролей или форм).');
+      if(!p || typeof p !== 'object' || !['categories','sections','roles','forms'].some(k => Array.isArray(p[k]))) throw new Error('Не похоже на конфигурацию ЕБУ (нет разделов, ролей или форм).');
       c.imp = cleanCfg(p);
     }catch(e){ rerender(); const el = $('#err'); if(el) el.textContent = 'Ошибка: ' + e.message; return; }
     rerender();
@@ -1039,7 +1137,9 @@ const ACT = {
     if(d.id === 'replace') CFG = imp;
     else {
       const next = clone(CFG);
-      ['sections','roles','forms'].forEach(k => imp[k].forEach(x => { if(!next[k].some(y => y.id === x.id)) next[k].push(x) }));
+      const map = {};
+      imp.categories.forEach(k => { const ex = next.categories.find(y => y.id === k.id || y.name.toLowerCase() === k.name.toLowerCase()); if(ex) map[k.id] = ex.id; else { next.categories.push(k); map[k.id] = k.id } });
+      ['sections','roles','forms'].forEach(k => imp[k].forEach(x => { if(k === 'sections') x.category = map[x.category] ?? ''; if(!next[k].some(y => y.id === x.id)) next[k].push(x) }));
       Object.entries(imp.assignments).forEach(([u,r]) => { if(!(u in next.assignments)) next.assignments[u] = r });
       CFG = cleanCfg(next);
     }
